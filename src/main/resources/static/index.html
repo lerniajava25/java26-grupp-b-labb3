@@ -5,8 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f4f7f5">
     <title>SnowClear — local snow-clearing requests</title>
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css">
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.css">
     <style>
         :root {
             color-scheme: light;
@@ -74,6 +73,7 @@
         form { display: grid; gap: .85rem; }
         .field { display: grid; gap: .35rem; }
         label { color: #35534b; font-size: .83rem; font-weight: 700; }
+        .address-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
         input, textarea {
             width: 100%;
             border: 1px solid #cfdbd6;
@@ -85,6 +85,18 @@
         input:focus, textarea:focus { outline: 3px solid #cce9df; border-color: #27816c; }
         textarea { min-height: 5.4rem; resize: vertical; }
         .hint { margin: 0; color: #73817c; font-size: .78rem; line-height: 1.45; }
+        .address-results { display: grid; gap: .35rem; }
+        .address-result {
+            width: 100%;
+            padding: .65rem .75rem;
+            border: 1px solid #dce6e1;
+            border-radius: .55rem;
+            background: #fbfdfc;
+            color: #31534b;
+            text-align: left;
+            font-size: .84rem;
+        }
+        .address-result:hover { border-color: #26836d; background: #f1f8f5; }
         .primary-button {
             border: 0;
             border-radius: .7rem;
@@ -100,7 +112,28 @@
         .map-card { overflow: hidden; }
         .map-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 1.1rem; }
         .map-heading span { color: #71817b; font-size: .8rem; }
+        .map-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: 0 1.1rem 1rem; }
+        .draw-tools { display: flex; flex-wrap: wrap; gap: .45rem; }
+        .map-tools button, .map-tools select {
+            border: 1px solid #d7e2dd;
+            border-radius: .6rem;
+            padding: .5rem .7rem;
+            background: white;
+            color: #31534b;
+            font-size: .82rem;
+            font-weight: 650;
+        }
+        .map-tools button.active { border-color: #176f5d; background: #eaf5f1; }
+        .map-tools button:disabled { cursor: not-allowed; opacity: .55; }
         #map { width: 100%; height: min(72vh, 760px); min-height: 460px; background: #e8efeb; }
+        .vertex-handle {
+            width: 16px;
+            height: 16px;
+            border: 2px solid white;
+            border-radius: 50%;
+            background: #176f5d;
+            box-shadow: 0 1px 5px rgb(0 0 0 / 45%);
+        }
         .job-list { display: grid; gap: .55rem; margin: .9rem 0 1.1rem; }
         .job-card {
             width: 100%;
@@ -168,8 +201,16 @@
                     <input id="customerContact" name="customerContact" maxlength="200" autocomplete="email" required>
                 </div>
                 <div class="field">
-                    <label for="address">Property address</label>
-                    <input id="address" name="address" maxlength="200" autocomplete="street-address" required>
+                    <label for="address">Search property address</label>
+                    <div class="address-search-row">
+                        <input id="address" name="address" maxlength="200" autocomplete="street-address"
+                               placeholder="Street address and city" aria-controls="addressResults" required>
+                        <button id="searchAddress" class="secondary-button" type="button">Search</button>
+                    </div>
+                    <div id="addressResults" class="address-results" role="group" aria-label="Address search results" hidden></div>
+                    <p id="addressFeedback" class="hint" role="status" aria-live="polite">
+                        Search for and select a matching address before posting your request.
+                    </p>
                 </div>
                 <div class="field">
                     <label for="notes">Instructions</label>
@@ -180,7 +221,7 @@
                     <input id="photos" name="photos" type="file" accept="image/jpeg,image/png,image/gif" multiple>
                     <p class="hint">Up to 5 JPEG, PNG, or GIF images; 10 MB per image.</p>
                 </div>
-                <p id="boundaryHint" class="hint">No area drawn yet. Use the polygon tool on the map.</p>
+                <p id="boundaryHint" class="hint">Search for and select an address before drawing the clearing area.</p>
                 <button id="submitOrder" class="primary-button" type="submit">Post clearing request</button>
                 <p id="createFeedback" class="feedback" role="status" aria-live="polite"></p>
             </form>
@@ -197,14 +238,21 @@
     <section class="card map-card" aria-label="Map">
         <div class="map-heading">
             <h3 id="mapTitle">Draw the clearing area</h3>
-            <span id="mapHint">Use the polygon tool to mark a closed area</span>
+            <span id="mapHint">Select Draw area to mark a closed area</span>
+        </div>
+        <div class="map-tools" aria-label="Map controls">
+            <div class="draw-tools" id="drawTools">
+                <button id="drawArea" type="button">Draw area</button>
+                <button id="finishArea" type="button" disabled>Finish</button>
+                <button id="editArea" type="button" disabled>Edit corners</button>
+                <button id="clearArea" type="button" disabled>Clear area</button>
+            </div>
         </div>
         <div id="map" role="application" aria-label="Map for marking or viewing snow-clearing areas"></div>
     </section>
 </main>
 <footer>Prototype notice: names and contact details are not account-authenticated. Share only information needed to arrange the work.</footer>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
+<script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script>
 <script>
     const createPanel = document.getElementById('createPanel');
     const jobsPanel = document.getElementById('jobsPanel');
@@ -213,51 +261,358 @@
     const jobList = document.getElementById('jobList');
     const jobDetail = document.getElementById('jobDetail');
     const boundaryHint = document.getElementById('boundaryHint');
+    const addressInput = document.getElementById('address');
+    const addressResults = document.getElementById('addressResults');
+    const addressFeedback = document.getElementById('addressFeedback');
+    const searchAddressButton = document.getElementById('searchAddress');
+    const mapHint = document.getElementById('mapHint');
+    const drawTools = document.getElementById('drawTools');
+    const drawAreaButton = document.getElementById('drawArea');
+    const finishAreaButton = document.getElementById('finishArea');
+    const editAreaButton = document.getElementById('editArea');
+    const clearAreaButton = document.getElementById('clearArea');
     let boundary = [];
+    let drawingPoints = [];
+    let selectedOrderBoundary = [];
     let selectedOrderId = null;
     let openOrders = [];
+    let verifiedAddress = null;
+    let addressSearchVersion = 0;
+    let map;
+    let addressMarker;
+    let vertexMarkers = [];
+    let drawingMode = false;
+    let editingMode = false;
+    let mapAvailable = false;
 
-    const map = L.map('map').setView([59.3293, 18.0686], 12);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors'
-    }).addTo(map);
-    const drawingLayer = L.featureGroup().addTo(map);
-    const orderLayer = L.featureGroup().addTo(map);
-    const drawControl = new L.Control.Draw({
-        draw: {
-            polygon: { allowIntersection: false, showArea: true },
-            polyline: false,
-            rectangle: false,
-            circle: false,
-            marker: false,
-            circlemarker: false
-        },
-        edit: { featureGroup: drawingLayer, remove: true }
-    });
-    map.addControl(drawControl);
-
-    map.on(L.Draw.Event.CREATED, event => {
-        drawingLayer.clearLayers();
-        drawingLayer.addLayer(event.layer);
-        updateBoundary(event.layer);
-    });
-    map.on(L.Draw.Event.EDITED, event => event.layers.eachLayer(updateBoundary));
-    map.on(L.Draw.Event.DELETED, () => {
-        boundary = [];
-        boundaryHint.textContent = 'No area drawn yet. Use the polygon tool on the map.';
-    });
-
-    function updateBoundary(layer) {
-        const ring = layer.getLatLngs()[0].map(point => ({ lat: point.lat, lng: point.lng }));
-        if (ring.length > 0) {
-            const first = ring[0];
-            const last = ring[ring.length - 1];
-            if (first.lat !== last.lat || first.lng !== last.lng) ring.push({ lat: first.lat, lng: first.lng });
-        }
-        boundary = ring;
-        boundaryHint.textContent = ring.length >= 4 ? `${ring.length - 1} corners selected.` : 'Draw at least three corners.';
+    function setDrawingMode(active) {
+        drawingMode = active;
+        if (!map || !mapAvailable) return;
+        if (active) map.doubleClickZoom.disable();
+        else map.doubleClickZoom.enable();
     }
+
+    function initializeMap() {
+        mapAvailable = false;
+
+        if (!window.maplibregl) {
+            mapHint.textContent = 'The map could not load. Check your internet connection and reload the page.';
+            drawAreaButton.disabled = true;
+            finishAreaButton.disabled = true;
+            editAreaButton.disabled = true;
+            clearAreaButton.disabled = true;
+            return;
+        }
+        map = new maplibregl.Map({
+            container: 'map',
+            style: 'https://tiles.openfreemap.org/styles/liberty',
+            center: [18.0686, 59.3293],
+            zoom: 12,
+            attributionControl: true
+        });
+        mapAvailable = true;
+        setDrawingMode(drawingMode);
+        map.addControl(new maplibregl.NavigationControl(), 'top-right');
+        map.once('load', () => {
+            map.addSource('snowclear-areas', {
+                type: 'geojson',
+                data: { type: 'FeatureCollection', features: [] }
+            });
+            map.addLayer({
+                id: 'snowclear-area-fill',
+                type: 'fill',
+                source: 'snowclear-areas',
+                paint: { 'fill-color': '#44a889', 'fill-opacity': 0.25 },
+                filter: ['==', ['geometry-type'], 'Polygon']
+            });
+            map.addLayer({
+                id: 'snowclear-area-outline',
+                type: 'line',
+                source: 'snowclear-areas',
+                paint: { 'line-color': '#176f5d', 'line-width': 3 }
+            });
+            map.on('click', event => addDrawingPoint(event.lngLat.lat, event.lngLat.lng));
+            renderAllMapOverlays();
+            if (verifiedAddress) setAddressMarker(verifiedAddress);
+            if (editingMode) renderVertexHandles();
+        });
+        map.on('error', () => {
+            mapHint.textContent = 'Map tiles could not be loaded. Check your internet connection.';
+        });
+    }
+
+    function boundaryFeature(points) {
+        if (!points || points.length < 4) return null;
+        return {
+            type: 'Feature',
+            properties: {},
+            geometry: {
+                type: 'Polygon',
+                coordinates: [points.map(point => [point.lng, point.lat])]
+            }
+        };
+    }
+
+    function renderAllMapOverlays() {
+        if (!map) return;
+        const source = map.getSource('snowclear-areas');
+        if (!source) return;
+        const features = [];
+        const orderPolygon = boundaryFeature(selectedOrderBoundary);
+        const requestPolygon = boundaryFeature(boundary);
+        if (orderPolygon) features.push(orderPolygon);
+        if (requestPolygon) features.push(requestPolygon);
+        if (drawingPoints.length > 1) {
+            const points = drawingPoints.map(point => [point.lng, point.lat]);
+            if (drawingPoints.length >= 3) points.push(points[0]);
+            features.push({
+                type: 'Feature',
+                properties: {},
+                geometry: { type: 'LineString', coordinates: points }
+            });
+        }
+        source.setData({ type: 'FeatureCollection', features });
+    }
+
+    function setAddressMarker(point) {
+        if (!map || !point) return;
+        if (!map.loaded()) {
+            const pendingMap = map;
+            pendingMap.once('load', () => {
+                if (map === pendingMap) setAddressMarker(point);
+            });
+            return;
+        }
+        if (addressMarker) addressMarker.remove();
+        const element = document.createElement('div');
+        element.className = 'vertex-handle';
+        element.style.background = '#d35e32';
+        addressMarker = new maplibregl.Marker({ element })
+            .setLngLat([point.lng, point.lat])
+            .addTo(map);
+    }
+
+    function clearAddressMarker() {
+        if (addressMarker) addressMarker.remove();
+        addressMarker = null;
+    }
+
+    function clearVertexMarkers() {
+        for (const marker of vertexMarkers) marker.remove();
+        vertexMarkers = [];
+    }
+
+    function updateBoundaryHint() {
+        drawAreaButton.disabled = !verifiedAddress || !mapAvailable;
+        boundaryHint.textContent = !verifiedAddress
+            ? 'Search for and select an address before drawing the clearing area.'
+            : boundary.length >= 4
+            ? `${boundary.length - 1} corners selected.`
+            : drawingPoints.length > 0
+                ? `${drawingPoints.length} corner${drawingPoints.length === 1 ? '' : 's'} placed. Add at least 3.`
+                : 'No area drawn yet. Select Draw area, then click the map to add corners.';
+        finishAreaButton.disabled = !mapAvailable || drawingPoints.length < 3;
+        editAreaButton.disabled = !mapAvailable || boundary.length < 4;
+        clearAreaButton.disabled = !mapAvailable || boundary.length < 4 && drawingPoints.length === 0;
+        editAreaButton.classList.toggle('active', editingMode);
+    }
+
+    function updateEditedVertex(index, lat, lng) {
+        const points = boundary.slice(0, -1);
+        if (!points[index]) return;
+        points[index] = { lat, lng };
+        boundary = [...points, points[0]];
+        updateBoundaryHint();
+        renderAllMapOverlays();
+    }
+
+    function renderVertexHandles() {
+        clearVertexMarkers();
+        if (!editingMode || boundary.length < 4 || !map) return;
+        const points = boundary.slice(0, -1);
+        points.forEach((point, index) => {
+            const element = document.createElement('div');
+            element.className = 'vertex-handle';
+            const marker = new maplibregl.Marker({ element, draggable: true })
+                .setLngLat([point.lng, point.lat])
+                .addTo(map);
+            marker.on('dragend', () => {
+                const position = marker.getLngLat();
+                updateEditedVertex(index, position.lat, position.lng);
+            });
+            vertexMarkers.push(marker);
+        });
+    }
+
+    function addDrawingPoint(lat, lng) {
+        if (!drawingMode) return;
+        const previousPoint = drawingPoints[drawingPoints.length - 1];
+        if (previousPoint && previousPoint.lat === lat && previousPoint.lng === lng) return;
+        drawingPoints.push({ lat, lng });
+        renderAllMapOverlays();
+        updateBoundaryHint();
+    }
+
+    function fitBoundary(points) {
+        if (!map || !points || points.length < 2) return;
+        const bounds = new maplibregl.LngLatBounds();
+        points.forEach(point => bounds.extend([point.lng, point.lat]));
+        map.fitBounds(bounds, { padding: 24, maxZoom: 17 });
+    }
+
+    function clearSelectedOrder() {
+        selectedOrderBoundary = [];
+        renderAllMapOverlays();
+    }
+
+    function resizeMap() {
+        if (!map) return;
+        map.resize();
+    }
+
+    initializeMap();
+    updateBoundaryHint();
+
+    drawAreaButton.addEventListener('click', () => {
+        if (!verifiedAddress) return;
+        setDrawingMode(true);
+        editingMode = false;
+        boundary = [];
+        drawingPoints = [];
+        clearVertexMarkers();
+        drawAreaButton.classList.add('active');
+        mapHint.textContent = 'Click the map to add at least three corners, then select Finish';
+        renderAllMapOverlays();
+        updateBoundaryHint();
+    });
+
+    finishAreaButton.addEventListener('click', () => {
+        if (drawingPoints.length < 3) return;
+        boundary = [...drawingPoints, drawingPoints[0]];
+        drawingPoints = [];
+        setDrawingMode(false);
+        editingMode = false;
+        drawAreaButton.classList.remove('active');
+        clearVertexMarkers();
+        mapHint.textContent = 'Use Edit corners to adjust the boundary';
+        renderAllMapOverlays();
+        updateBoundaryHint();
+    });
+
+    editAreaButton.addEventListener('click', () => {
+        if (boundary.length < 4) return;
+        editingMode = !editingMode;
+        setDrawingMode(false);
+        drawAreaButton.classList.remove('active');
+        mapHint.textContent = editingMode ? 'Drag the corner handles to adjust the boundary' : 'Use the map controls to adjust the area';
+        renderVertexHandles();
+        updateBoundaryHint();
+    });
+
+    clearAreaButton.addEventListener('click', () => {
+        boundary = [];
+        drawingPoints = [];
+        setDrawingMode(false);
+        editingMode = false;
+        drawAreaButton.classList.remove('active');
+        clearVertexMarkers();
+        mapHint.textContent = 'Select Draw area to mark a closed area';
+        renderAllMapOverlays();
+        updateBoundaryHint();
+    });
+
+    addressInput.addEventListener('input', () => {
+        addressSearchVersion++;
+        verifiedAddress = null;
+        boundary = [];
+        drawingPoints = [];
+        setDrawingMode(false);
+        editingMode = false;
+        drawAreaButton.classList.remove('active');
+        clearVertexMarkers();
+        renderAllMapOverlays();
+        updateBoundaryHint();
+        searchAddressButton.disabled = false;
+        addressResults.replaceChildren();
+        addressResults.hidden = true;
+        clearAddressMarker();
+        addressFeedback.textContent = 'Search for and select a matching address before posting your request.';
+    });
+
+    addressInput.addEventListener('keydown', event => {
+        if (event.key === 'Enter') {
+            event.preventDefault();
+            searchAddressButton.click();
+        }
+    });
+
+    searchAddressButton.addEventListener('click', async () => {
+        const query = addressInput.value.trim();
+        if (query.length < 3) {
+            addressFeedback.textContent = 'Enter at least 3 characters to search for an address.';
+            addressInput.focus();
+            return;
+        }
+
+        const searchVersion = ++addressSearchVersion;
+        searchAddressButton.disabled = true;
+        addressResults.replaceChildren();
+        addressResults.hidden = true;
+        addressFeedback.textContent = 'Searching addresses…';
+        try {
+            const params = new URLSearchParams({
+                format: 'jsonv2',
+                addressdetails: '1',
+                limit: '5',
+                countrycodes: 'se',
+                q: query
+            });
+            const response = await fetch(`https://nominatim.openstreetmap.org/search?${params}`);
+            if (!response.ok) throw new Error('Address search is temporarily unavailable. Please try again.');
+            const matches = await response.json();
+            if (searchVersion !== addressSearchVersion) return;
+            if (matches.length === 0) {
+                addressFeedback.textContent = 'No matching address found. Check the spelling or add the city.';
+                return;
+            }
+
+            for (const match of matches) {
+                const latitude = Number(match.lat);
+                const longitude = Number(match.lon);
+                if (!match.display_name || match.display_name.length > 200
+                        || !Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+                const result = makeElement('button', 'address-result', match.display_name);
+                result.type = 'button';
+                result.addEventListener('click', () => {
+                    verifiedAddress = {
+                        address: match.display_name,
+                        lat: latitude,
+                        lng: longitude
+                    };
+                    addressInput.value = verifiedAddress.address;
+                    addressResults.replaceChildren();
+                    addressResults.hidden = true;
+                    addressFeedback.textContent = 'Address confirmed. Draw the clearing area around the marker on the map.';
+                    updateBoundaryHint();
+                    setAddressMarker(verifiedAddress);
+                    if (map) map.flyTo({ center: [verifiedAddress.lng, verifiedAddress.lat], zoom: 17 });
+                });
+                addressResults.append(result);
+            }
+            if (addressResults.childElementCount === 0) {
+                addressFeedback.textContent = 'No usable address result found. Try a more specific search.';
+                return;
+            }
+            addressResults.hidden = false;
+            addressFeedback.textContent = 'Choose the correct address from the results.';
+        } catch (error) {
+            if (searchVersion === addressSearchVersion) {
+                addressFeedback.textContent = error.message || 'Address search failed. Please try again.';
+            }
+        } finally {
+            if (searchVersion === addressSearchVersion) searchAddressButton.disabled = false;
+        }
+    });
 
     function setView(showJobs) {
         createPanel.hidden = showJobs;
@@ -265,10 +620,19 @@
         document.getElementById('newOrderTab').classList.toggle('active', !showJobs);
         document.getElementById('jobsTab').classList.toggle('active', showJobs);
         document.getElementById('mapTitle').textContent = showJobs ? 'Selected job area' : 'Draw the clearing area';
-        document.getElementById('mapHint').textContent = showJobs
-            ? 'A highlighted boundary shows the requested clearing area'
-            : 'Use the polygon tool to mark a closed area';
-        map.invalidateSize();
+        drawTools.hidden = showJobs;
+        if (showJobs) {
+            setDrawingMode(false);
+            editingMode = false;
+            drawAreaButton.classList.remove('active');
+            clearVertexMarkers();
+            mapHint.textContent = 'A highlighted boundary shows the requested clearing area';
+        } else {
+            mapHint.textContent = boundary.length >= 4 ? 'Use Edit corners to adjust the boundary'
+                : 'Select Draw area to mark a closed area';
+        }
+        updateBoundaryHint();
+        resizeMap();
         if (showJobs) loadJobs();
     }
 
@@ -286,9 +650,14 @@
 
     document.getElementById('orderForm').addEventListener('submit', async event => {
         event.preventDefault();
-        const form = event.currentTarget;
+        const orderForm = event.currentTarget;
         createFeedback.classList.remove('error');
         createFeedback.textContent = '';
+        if (!verifiedAddress || verifiedAddress.address !== addressInput.value.trim()) {
+            showFeedback(createFeedback, 'Search for and select a valid address before posting your request.', true);
+            addressInput.focus();
+            return;
+        }
         if (boundary.length < 4) {
             showFeedback(createFeedback, 'Draw a closed area with at least three corners on the map.', true);
             return;
@@ -299,8 +668,9 @@
             return;
         }
 
-        const formData = new FormData(form);
+        const formData = new FormData(event.currentTarget);
         formData.delete('photos');
+        formData.set('address', verifiedAddress.address);
         formData.set('boundary', JSON.stringify(boundary));
         for (const file of files) formData.append('photos', file);
         const submitButton = document.getElementById('submitOrder');
@@ -308,10 +678,20 @@
         showFeedback(createFeedback, 'Posting your request…');
         try {
             const order = await requestJson('/api/orders', { method: 'POST', body: formData });
-            form.reset();
+            orderForm.reset();
+            verifiedAddress = null;
+            addressResults.replaceChildren();
+            addressResults.hidden = true;
+            clearAddressMarker();
+            addressFeedback.textContent = 'Search for and select a matching address before posting your request.';
             boundary = [];
-            drawingLayer.clearLayers();
-            boundaryHint.textContent = 'No area drawn yet. Use the polygon tool on the map.';
+            drawingPoints = [];
+            setDrawingMode(false);
+            editingMode = false;
+            clearVertexMarkers();
+            drawAreaButton.classList.remove('active');
+            renderAllMapOverlays();
+            updateBoundaryHint();
             showFeedback(createFeedback, 'Request posted. Clearers can now review the area and claim the job.');
             await loadJobs();
             if (order.id) selectedOrderId = order.id;
@@ -330,7 +710,7 @@
             if (openOrders.length === 0) {
                 jobList.append(makeElement('div', 'empty-state', 'No open requests at the moment. Refresh later to check for new work.'));
                 jobDetail.hidden = true;
-                orderLayer.clearLayers();
+                clearSelectedOrder();
             } else {
                 for (const order of openOrders) {
                     const button = document.createElement('button');
@@ -349,7 +729,7 @@
                 } else {
                     selectedOrderId = null;
                     jobDetail.hidden = true;
-                    orderLayer.clearLayers();
+                    clearSelectedOrder();
                 }
             }
         } catch (error) {
@@ -426,11 +806,9 @@
             jobDetail.append(makeElement('p', 'detail-line', `Claimed by ${order.clearerName} · ${order.clearerContact}`));
         }
 
-        orderLayer.clearLayers();
-        const points = order.boundary.map(point => [point.lat, point.lng]);
-        const polygon = L.polygon(points, { color: '#176f5d', fillColor: '#44a889', fillOpacity: .25, weight: 3 });
-        orderLayer.addLayer(polygon);
-        map.fitBounds(polygon.getBounds(), { padding: [24, 24], maxZoom: 17 });
+        selectedOrderBoundary = order.boundary;
+        renderAllMapOverlays();
+        fitBoundary(order.boundary);
     }
 
     function makeInputField(name, labelText, type, maxLength) {
