@@ -286,6 +286,7 @@
 
     document.getElementById('orderForm').addEventListener('submit', async event => {
         event.preventDefault();
+        const form = event.currentTarget;
         createFeedback.classList.remove('error');
         createFeedback.textContent = '';
         if (boundary.length < 4) {
@@ -298,7 +299,7 @@
             return;
         }
 
-        const formData = new FormData(event.currentTarget);
+        const formData = new FormData(form);
         formData.delete('photos');
         formData.set('boundary', JSON.stringify(boundary));
         for (const file of files) formData.append('photos', file);
@@ -307,7 +308,7 @@
         showFeedback(createFeedback, 'Posting your request…');
         try {
             const order = await requestJson('/api/orders', { method: 'POST', body: formData });
-            event.currentTarget.reset();
+            form.reset();
             boundary = [];
             drawingLayer.clearLayers();
             boundaryHint.textContent = 'No area drawn yet. Use the polygon tool on the map.';
