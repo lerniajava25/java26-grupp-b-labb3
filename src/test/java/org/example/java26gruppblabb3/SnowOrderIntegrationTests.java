@@ -1,5 +1,6 @@
 package org.example.java26gruppblabb3;
 
+import org.example.java26gruppblabb3.exception.ApiExceptionHandler;
 import org.example.java26gruppblabb3.storage.PhotoStorage;
 
 import tools.jackson.databind.JsonNode;
@@ -18,11 +19,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -91,6 +94,78 @@ class SnowOrderIntegrationTests {
                 .andExpect(content().contentType("image/png"))
                 .andExpect(content().bytes(imageBytes));
         assertEquals(1, photoStorage.size());
+    }
+
+    @Test
+    void acceptsSupportedFormatsAndRetrievesTheirOriginalBytes() throws Exception {
+        for (String format : List.of("jpeg", "png", "gif")) {
+            byte[] bytes = createImage(format);
+            String type = "image/" + format;
+            MvcResult result = mockMvc.perform(validOrder(image("area." + format, type, bytes)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.photos.length()").value(1))
+                    .andReturn();
+            JsonNode order = objectMapper.readTree(result.getResponse().getContentAsString());
+            mockMvc.perform(get("/api/orders/{orderId}/photos/{photoId}",
+                            order.get("id").asText(), order.get("photos").get(0).get("id").asText()))
+                    .andExpect(status().isOk())
+                    .andExpect(content().contentType(type))
+                    .andExpect(content().bytes(bytes));
+        }
+        assertEquals(3, photoStorage.size());
+    }
+
+    @Test
+    void rejectsInvalidPhotosAndMixedBatchesBeforeAnyWrites() throws Exception {
+        byte[] png = createPng();
+        List<MockMultipartFile> invalid = List.of(
+                image("empty.png", "image/png", new byte[0]),
+                image("corrupt.png", "image/png", Arrays.copyOf(png, 20)),
+                image("wrong.png", "image/jpeg", png),
+                image("text.png", "image/png", new byte[] {1, 2, 3}));
+        for (MockMultipartFile bad : invalid) {
+            assertRejectedWithoutWrites(validOrder(bad));
+            assertRejectedWithoutWrites(validOrder(image("valid.png", "image/png", png)).file(bad));
+        }
+    }
+
+    @Test
+    void enforcesPhotoSizeAndCountBoundaries() throws Exception {
+        byte[] atLimit = Arrays.copyOf(createPng(), 10 * 1024 * 1024);
+        mockMvc.perform(validOrder(image("limit.png", "image/png", atLimit)))
+                .andExpect(status().isCreated());
+        clearDatabase();
+        assertRejectedWithoutWrites(validOrder(image("large.png", "image/png", Arrays.copyOf(atLimit, atLimit.length + 1))));
+
+        byte[] png = createPng();
+        var five = validOrder(null);
+        var six = validOrder(null);
+        for (int i = 0; i < 6; i++) {
+            MockMultipartFile file = image("area" + i + ".png", "image/png", png);
+            if (i < 5) five.file(file);
+            six.file(file);
+        }
+        mockMvc.perform(five).andExpect(status().isCreated()).andExpect(jsonPath("$.photos.length()").value(5));
+        clearDatabase();
+        assertRejectedWithoutWrites(six);
+    }
+
+    @Test
+    void uploadSizeExceptionReportsBothMultipartLimits() {
+        var response = new ApiExceptionHandler(org.springframework.util.unit.DataSize.ofMegabytes(10),
+                org.springframework.util.unit.DataSize.ofMegabytes(55)).handleUploadTooLarge(new MaxUploadSizeExceededException(1));
+        assertEquals(413, response.getStatusCode().value());
+        assertEquals("Upload too large. Each image must be no larger than 10 MiB and the entire request no larger than 55 MiB.",
+                response.getBody().error());
+    }
+
+    private void assertRejectedWithoutWrites(org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder request)
+            throws Exception {
+        mockMvc.perform(request).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").exists());
+        assertEquals(0, photoStorage.putCount);
+        assertEquals(0, photoStorage.size());
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order_photo", Integer.class));
     }
 
     @Test
@@ -273,10 +348,14 @@ class SnowOrderIntegrationTests {
     }
 
     private static byte[] createPng() throws Exception {
+        return createImage("png");
+    }
+
+    private static byte[] createImage(String format) throws Exception {
         BufferedImage image = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
         image.setRGB(1, 1, 0x336699);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        ImageIO.write(image, "png", output);
+        assertTrue(ImageIO.write(image, format, output));
         return output.toByteArray();
     }
 
@@ -291,9 +370,11 @@ class SnowOrderIntegrationTests {
 
     static class FakePhotoStorage implements PhotoStorage {
         private final Map<String, byte[]> objects = new ConcurrentHashMap<>();
+        private int putCount;
 
         @Override
         public void put(String key, String contentType, byte[] bytes) {
+            putCount++;
             objects.put(key, bytes.clone());
         }
 
@@ -315,6 +396,7 @@ class SnowOrderIntegrationTests {
 
         void clear() {
             objects.clear();
+            putCount = 0;
         }
     }
 }

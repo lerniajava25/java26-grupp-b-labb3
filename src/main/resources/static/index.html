@@ -702,8 +702,16 @@
             return;
         }
         const files = Array.from(document.getElementById('photos').files);
-        if (files.length > 5 || files.some(file => file.size > 10 * 1024 * 1024)) {
-            showFeedback(createFeedback, 'Choose at most 5 photos, with each photo no larger than 10 MB.', true);
+        if (files.some(file => file.size === 0)) {
+            showFeedback(createFeedback, 'Choose images that are not empty.', true);
+            return;
+        }
+        if (files.length > 5) {
+            showFeedback(createFeedback, 'Choose at most 5 photos.', true);
+            return;
+        }
+        if (files.some(file => file.size > 10 * 1024 * 1024)) {
+            showFeedback(createFeedback, 'Each photo must be no larger than 10 MiB.', true);
             return;
         }
 
