@@ -1,5 +1,7 @@
 package org.example.java26gruppblabb3;
 
+import org.example.java26gruppblabb3.storage.PhotoStorage;
+
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;

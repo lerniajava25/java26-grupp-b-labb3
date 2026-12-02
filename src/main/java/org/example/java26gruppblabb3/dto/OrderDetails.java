@@ -1,18 +1,20 @@
-package org.example.java26gruppblabb3;
+package org.example.java26gruppblabb3.dto;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.UUID;
 
-record OrderRow(
+public record OrderDetails(
         UUID id,
         String customerName,
         String customerContact,
         String address,
         String notes,
-        String boundaryJson,
+        List<GeoPoint> boundary,
         String status,
         String clearerName,
         String clearerContact,
-        LocalDateTime createdAt
+        LocalDateTime createdAt,
+        List<PhotoDetails> photos
 ) {
 }

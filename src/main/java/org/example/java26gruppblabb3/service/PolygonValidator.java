@@ -1,4 +1,6 @@
-package org.example.java26gruppblabb3;
+package org.example.java26gruppblabb3.service;
+
+import org.example.java26gruppblabb3.dto.GeoPoint;
 
 import java.util.HashSet;
 import java.util.List;

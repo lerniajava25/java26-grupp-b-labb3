@@ -1,4 +1,11 @@
-package org.example.java26gruppblabb3;
+package org.example.java26gruppblabb3.controller;
+
+import org.example.java26gruppblabb3.dto.ClaimRequest;
+import org.example.java26gruppblabb3.dto.GeoPoint;
+import org.example.java26gruppblabb3.dto.OrderDetails;
+import org.example.java26gruppblabb3.dto.OrderSummary;
+import org.example.java26gruppblabb3.dto.PhotoUpload;
+import org.example.java26gruppblabb3.service.OrderService;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;

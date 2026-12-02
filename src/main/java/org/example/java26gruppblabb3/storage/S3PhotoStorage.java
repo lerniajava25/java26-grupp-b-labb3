@@ -1,4 +1,4 @@
-package org.example.java26gruppblabb3;
+package org.example.java26gruppblabb3.storage;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;

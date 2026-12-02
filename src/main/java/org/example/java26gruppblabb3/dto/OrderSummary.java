@@ -1,4 +1,4 @@
-package org.example.java26gruppblabb3;
+package org.example.java26gruppblabb3.dto;
 
 import java.time.LocalDateTime;
 import java.util.UUID;
