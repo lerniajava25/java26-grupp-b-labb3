@@ -69,7 +69,7 @@ public class OrderService {
             List<GeoPoint> boundary,
             List<PhotoUpload> photos
     ) {
-        String normalizedCustomerName = requiredText(customerName, "Customer name", 100);
+        String normalizedCustomerName = requiredName(customerName, "Customer name");
         String normalizedCustomerContact = requiredText(customerContact, "Contact information", 200);
         String normalizedAddress = requiredText(address, "Address", 200);
         String normalizedNotes = optionalText(notes, "Notes", 2_000);
@@ -117,7 +117,7 @@ public class OrderService {
 
     @Transactional
     public OrderDetails claimOrder(UUID orderId, String clearerName, String clearerContact) {
-        String normalizedName = requiredText(clearerName, "Clearer name", 100);
+        String normalizedName = requiredName(clearerName, "Clearer name");
         String normalizedContact = requiredText(clearerContact, "Contact information", 200);
         if (repository.claim(orderId, normalizedName, normalizedContact) == 0) {
             if (repository.findOrder(orderId).isEmpty()) {
@@ -240,6 +240,20 @@ public class OrderService {
             return "photo";
         }
         return normalized.length() > 200 ? normalized.substring(normalized.length() - 200) : normalized;
+    }
+
+    private String requiredName(String value, String label) {
+        String normalized = value == null ? "" : value.replaceAll("(?U)^[\\s\\uFEFF]+|[\\s\\uFEFF]+$", "");
+        if (normalized.isEmpty()) {
+            throw new IllegalArgumentException(label + " is required.");
+        }
+        if (normalized.length() > 100) {
+            throw new IllegalArgumentException(label + " must be 100 characters or fewer.");
+        }
+        if (!normalized.matches("[\\p{L}\\p{M} '’\\-]+") || !normalized.matches("(?s).*\\p{L}.*")) {
+            throw new IllegalArgumentException(label + " must contain a letter and use only letters, spaces, hyphens, or apostrophes.");
+        }
+        return normalized;
     }
 
     private String requiredText(String value, String label, int maxLength) {

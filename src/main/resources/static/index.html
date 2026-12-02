@@ -648,9 +648,29 @@
         return body;
     }
 
+    function setupNameValidation(input, label) {
+        function validate() {
+            const name = input.value.trim();
+            let message = '';
+            if (!name) message = `${label} is required.`;
+            else if (name.length > 100) message = `${label} must be 100 characters or fewer.`;
+            else if (!/^[\p{L}\p{M} '’\-]+$/u.test(name) || !/\p{L}/u.test(name)) {
+                message = `${label} must contain a letter and use only letters, spaces, hyphens, or apostrophes.`;
+            }
+            input.setCustomValidity(message);
+        }
+        input.addEventListener('input', validate);
+        input.addEventListener('blur', () => { input.value = input.value.trim(); validate(); });
+        return validate;
+    }
+
+    const validateCustomerName = setupNameValidation(document.getElementById('customerName'), 'Customer name');
+
     document.getElementById('orderForm').addEventListener('submit', async event => {
         event.preventDefault();
         const orderForm = event.currentTarget;
+        validateCustomerName();
+        if (!orderForm.reportValidity()) return;
         createFeedback.classList.remove('error');
         createFeedback.textContent = '';
         if (!verifiedAddress || verifiedAddress.address !== addressInput.value.trim()) {
@@ -778,11 +798,14 @@
             claimForm.append(makeElement('h4', '', 'Claim this job'));
             claimForm.append(makeInputField('clearerName', 'Your name', 'text', 100));
             claimForm.append(makeInputField('clearerContact', 'Phone or email', 'text', 200));
+            const validateClearerName = setupNameValidation(claimForm.elements.clearerName, 'Clearer name');
             const button = makeElement('button', 'primary-button', 'Claim job');
             button.type = 'submit';
             claimForm.append(button);
             claimForm.addEventListener('submit', async event => {
                 event.preventDefault();
+                validateClearerName();
+                if (!claimForm.reportValidity()) return;
                 button.disabled = true;
                 try {
                     const data = new FormData(claimForm);

@@ -94,6 +94,46 @@ class SnowOrderIntegrationTests {
     }
 
     @Test
+    void validatesCustomerAndClearerNames() throws Exception {
+        for (String invalid : List.of("", "   ", "---", "123", "Anna2", "Anna@", "A\nB", "A".repeat(101))) {
+            mockMvc.perform(multipart("/api/orders")
+                            .param("customerName", invalid)
+                            .param("customerContact", "casey@example.test")
+                            .param("address", "42 Snow Street")
+                            .param("boundary", VALID_BOUNDARY))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").exists());
+        }
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
+
+        MvcResult result = mockMvc.perform(multipart("/api/orders")
+                        .param("customerName", "  Åsa O’Neill-Sjöberg  ")
+                        .param("customerContact", "casey@example.test")
+                        .param("address", "42 Snow Street")
+                        .param("boundary", VALID_BOUNDARY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.customerName").value("Åsa O’Neill-Sjöberg"))
+                .andReturn();
+        String orderId = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asText();
+        for (String invalid : List.of("", " \u00a0 ", "'--", "李1", "Sam!", "A".repeat(101))) {
+            mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(Map.of("clearerName", invalid, "clearerContact", "x"))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").exists());
+        }
+        mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(Map.of("clearerContact", "x"))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "  李 O'Neil E\u0301  ", "clearerContact", "x"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.clearerName").value("李 O'Neil E\u0301"));
+    }
+
+    @Test
     void rejectsOpenPolygonsAndNonImageUploads() throws Exception {
         mockMvc.perform(validOrder(null, "[{\"lat\":59.32,\"lng\":18.06},{\"lat\":59.32,\"lng\":18.07},"
                         + "{\"lat\":59.33,\"lng\":18.07},{\"lat\":59.33,\"lng\":18.06}]"))
