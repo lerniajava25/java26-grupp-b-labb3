@@ -664,12 +664,31 @@
         return validate;
     }
 
+    function setupContactValidation(input) {
+        function validate() {
+            const contact = input.value.trim();
+            const email = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$/.test(contact)
+                && contact.indexOf('@') <= 64;
+            const digits = contact.replace(/[^0-9]/g, '').length;
+            const phone = /^\+?(?:[0-9]|\([0-9]+\))(?:[0-9 -]|\([0-9]+\))*$/.test(contact)
+                && /[0-9)]$/.test(contact) && digits >= 7 && digits <= 15;
+            input.setCustomValidity(contact.length <= 200 && (email || phone)
+                ? '' : 'Enter a valid email address or phone number (200 characters or fewer).');
+        }
+        input.addEventListener('input', validate);
+        input.addEventListener('blur', () => { input.value = input.value.trim(); validate(); });
+        validate();
+        return validate;
+    }
+
     const validateCustomerName = setupNameValidation(document.getElementById('customerName'), 'Customer name');
+    const validateCustomerContact = setupContactValidation(document.getElementById('customerContact'));
 
     document.getElementById('orderForm').addEventListener('submit', async event => {
         event.preventDefault();
         const orderForm = event.currentTarget;
         validateCustomerName();
+        validateCustomerContact();
         if (!orderForm.reportValidity()) return;
         createFeedback.classList.remove('error');
         createFeedback.textContent = '';
@@ -799,12 +818,14 @@
             claimForm.append(makeInputField('clearerName', 'Your name', 'text', 100));
             claimForm.append(makeInputField('clearerContact', 'Phone or email', 'text', 200));
             const validateClearerName = setupNameValidation(claimForm.elements.clearerName, 'Clearer name');
+            const validateClearerContact = setupContactValidation(claimForm.elements.clearerContact);
             const button = makeElement('button', 'primary-button', 'Claim job');
             button.type = 'submit';
             claimForm.append(button);
             claimForm.addEventListener('submit', async event => {
                 event.preventDefault();
                 validateClearerName();
+                validateClearerContact();
                 if (!claimForm.reportValidity()) return;
                 button.disabled = true;
                 try {

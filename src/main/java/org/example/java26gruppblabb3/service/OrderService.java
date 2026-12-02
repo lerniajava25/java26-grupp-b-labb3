@@ -70,7 +70,7 @@ public class OrderService {
             List<PhotoUpload> photos
     ) {
         String normalizedCustomerName = requiredName(customerName, "Customer name");
-        String normalizedCustomerContact = requiredText(customerContact, "Contact information", 200);
+        String normalizedCustomerContact = requiredContact(customerContact);
         String normalizedAddress = requiredText(address, "Address", 200);
         String normalizedNotes = optionalText(notes, "Notes", 2_000);
         PolygonValidator.validate(boundary);
@@ -118,7 +118,7 @@ public class OrderService {
     @Transactional
     public OrderDetails claimOrder(UUID orderId, String clearerName, String clearerContact) {
         String normalizedName = requiredName(clearerName, "Clearer name");
-        String normalizedContact = requiredText(clearerContact, "Contact information", 200);
+        String normalizedContact = requiredContact(clearerContact);
         if (repository.claim(orderId, normalizedName, normalizedContact) == 0) {
             if (repository.findOrder(orderId).isEmpty()) {
                 throw new OrderNotFoundException("Order not found.");
@@ -252,6 +252,23 @@ public class OrderService {
         }
         if (!normalized.matches("[\\p{L}\\p{M} '’\\-]+") || !normalized.matches("(?s).*\\p{L}.*")) {
             throw new IllegalArgumentException(label + " must contain a letter and use only letters, spaces, hyphens, or apostrophes.");
+        }
+        return normalized;
+    }
+
+    private String requiredContact(String value) {
+        String normalized = value == null ? "" : value.replaceAll(
+                "^[\\x09-\\x0D\\x20\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+"
+                        + "|[\\x09-\\x0D\\x20\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+$", "");
+        String emailPattern = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@"
+                + "(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,63}";
+        boolean email = normalized.matches(emailPattern) && normalized.indexOf('@') <= 64;
+        boolean phone = normalized.matches("\\+?(?:[0-9]|\\([0-9]+\\))(?:[0-9 -]|\\([0-9]+\\))*")
+                && normalized.matches(".*[0-9)]")
+                && normalized.replaceAll("[^0-9]", "").length() >= 7
+                && normalized.replaceAll("[^0-9]", "").length() <= 15;
+        if (normalized.length() > 200 || (!email && !phone)) {
+            throw new IllegalArgumentException("Enter a valid email address or phone number (200 characters or fewer).");
         }
         return normalized;
     }

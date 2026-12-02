@@ -118,19 +118,77 @@ class SnowOrderIntegrationTests {
         for (String invalid : List.of("", " \u00a0 ", "'--", "李1", "Sam!", "A".repeat(101))) {
             mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsBytes(Map.of("clearerName", invalid, "clearerContact", "x"))))
+                            .content(objectMapper.writeValueAsBytes(Map.of("clearerName", invalid, "clearerContact", "alex@example.test"))))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error").exists());
         }
         mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsBytes(Map.of("clearerContact", "x"))))
+                        .content(objectMapper.writeValueAsBytes(Map.of("clearerContact", "alex@example.test"))))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "  李 O'Neil E\u0301  ", "clearerContact", "x"))))
+                        .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "  李 O'Neil E\u0301  ", "clearerContact", "alex@example.test"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.clearerName").value("李 O'Neil E\u0301"));
+    }
+
+    @Test
+    void validatesContactInformationWithoutChangingDatabaseOnFailure() throws Exception {
+        List<String> invalidContacts = List.of("", " \u00a0 ", "hello", "a@b", "a..b@example.com",
+                "a@-example.com", "a@example..com", "a@example.com!", "123456", "1234567890123456",
+                "123+456789", "(123456789", "123)456789", "123/456789", "x".repeat(201));
+        for (String invalid : invalidContacts) {
+            mockMvc.perform(multipart("/api/orders")
+                            .param("customerName", "Casey Customer")
+                            .param("customerContact", invalid)
+                            .param("address", "42 Snow Street")
+                            .param("boundary", VALID_BOUNDARY))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(multipart("/api/orders").param("customerName", "Casey Customer")
+                        .param("address", "42 Snow Street").param("boundary", VALID_BOUNDARY))
+                .andExpect(status().isBadRequest());
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
+
+        String orderId = createOrderAndGetId();
+        for (String invalid : invalidContacts) {
+            mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "Alex", "clearerContact", invalid))))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "Alex"))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/orders/{orderId}", orderId))
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.clearerContact").doesNotExist());
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
+    }
+
+    @Test
+    void acceptsAndTrimsEmailsAndInternationalPhoneNumbersForBothRoles() throws Exception {
+        List<String> validContacts = List.of("  first.last+tag@example.co.uk  ", "070-123 45 67",
+                "+46 (0)70 123 45 67", "+1 (212) 555-0123", "0046 70 123 45 67", "1234567");
+        for (int i = 0; i < validContacts.size(); i++) {
+            String contact = validContacts.get(i);
+            MvcResult result = mockMvc.perform(multipart("/api/orders")
+                            .param("customerName", "Casey Customer")
+                            .param("customerContact", contact)
+                            .param("address", i + " Snow Street")
+                            .param("boundary", VALID_BOUNDARY))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.customerContact").value(contact.trim()))
+                    .andReturn();
+            String orderId = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asText();
+            mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "Alex", "clearerContact", contact))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.clearerContact").value(contact.trim()));
+        }
     }
 
     @Test

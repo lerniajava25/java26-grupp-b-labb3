@@ -55,7 +55,7 @@ public class OrderController {
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<OrderDetails> createOrder(
             @RequestParam String customerName,
-            @RequestParam String customerContact,
+            @RequestParam(required = false) String customerContact,
             @RequestParam String address,
             @RequestParam(defaultValue = "") String notes,
             @RequestParam String boundary,
