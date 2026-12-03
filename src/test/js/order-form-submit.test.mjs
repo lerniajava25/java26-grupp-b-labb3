@@ -16,13 +16,19 @@ assert.notEqual(handlerStartIndex, -1, 'order form submit handler should exist')
 assert.notEqual(handlerEndIndex, -1, 'order form submit handler should have an end marker');
 
 const handlerBody = html.slice(handlerStartIndex + handlerStart.length, handlerEndIndex);
+const loadJobsStart = html.indexOf('    async function loadJobs() {');
+const loadJobsEnd = html.indexOf('\n    async function selectOrder(', loadJobsStart);
+assert.notEqual(loadJobsStart, -1);
+assert.notEqual(loadJobsEnd, -1);
+const loadJobsCode = html.slice(loadJobsStart, loadJobsEnd);
 
-function createHarness(requestError = null) {
+function createHarness(requestError = null, files = [], enabled = false) {
     let currentTarget;
     let resetCount = 0;
     let clearLayersCount = 0;
     let preventedDefault = false;
     const form = {
+        reportValidity() { return true; },
         reset() {
             resetCount++;
         }
@@ -30,6 +36,8 @@ function createHarness(requestError = null) {
     currentTarget = form;
 
     const submitButton = { disabled: false };
+    const submissionStatus = { hidden: true };
+    const submissionMessage = { textContent: '' };
     const createFeedback = {
         textContent: '',
         classes: new Set(),
@@ -67,17 +75,38 @@ function createHarness(requestError = null) {
         boundary,
         boundaryHint,
         createFeedback,
+        validateCustomerName() {},
+        validateCustomerContact() {},
+        verifiedAddress: { address: 'Example' },
+        addressInput: { value: 'Example' },
+        addressResults: { replaceChildren() {}, hidden: false },
+        addressFeedback: { textContent: '' },
+        clearAddressMarker() {},
+        drawingPoints: [],
+        setDrawingMode() {},
+        editingMode: false,
+        clearVertexMarkers() {},
+        drawAreaButton: { classList: { remove() {} } },
+        renderAllMapOverlays() {},
+        updateBoundaryHint() {},
+        selectedOrderId: null,
+        selectedOrderBoundary: [],
+        jobDetail: { hidden: true },
+        map: null,
         document: {
             getElementById(id) {
                 if (id === 'orderForm') return form;
-                if (id === 'photos') return { files: [] };
+                if (id === 'photos') return { files };
                 if (id === 'submitOrder') return submitButton;
+                if (id === 'submissionStatus') return submissionStatus;
+                if (id === 'submissionMessage') return submissionMessage;
                 throw new Error(`Unexpected element id: ${id}`);
             }
         },
         drawingLayer,
         loadJobs: async () => {},
-        requestJson: async () => {
+        requestJson: async url => {
+            if (url === '/api/orders/config') return { imageAnalysisEnabled: enabled };
             currentTarget = null;
             if (requestError) throw requestError;
             return { id: 'order-1' };
@@ -107,6 +136,8 @@ function createHarness(requestError = null) {
         get preventedDefault() { return preventedDefault; },
         get resetCount() { return resetCount; },
         submitButton,
+        submissionStatus,
+        submissionMessage,
         createFeedback,
         boundaryHint,
         boundary
@@ -121,13 +152,87 @@ test('successful order submission resets the form after the async request', asyn
     assert.equal(harness.preventedDefault, true);
     assert.equal(harness.formDataForm, harness.form);
     assert.equal(harness.resetCount, 1);
-    assert.equal(harness.clearLayersCount, 1);
+    assert.equal(harness.clearLayersCount, 0);
     assert.equal(harness.context.boundary.length, 0);
-    assert.equal(harness.boundaryHint.textContent, 'No area drawn yet. Use the polygon tool on the map.');
     assert.match(harness.createFeedback.textContent, /Request posted/);
     assert.equal(harness.createFeedback.classes.has('error'), false);
     assert.equal(harness.submitButton.disabled, false);
 });
+
+test('successive submissions clear stale selection and reset the map viewport', async () => {
+    const harness = createHarness();
+    const viewports = [];
+    const selected = [];
+    const sourceData = [];
+    harness.context.selectedOrderId = 'old';
+    harness.context.selectedOrderBoundary = [{ lat: 10, lng: 10 }];
+    harness.context.openOrders = [];
+    harness.context.jobDetail = { hidden: false };
+    harness.context.jobList = { replaceChildren() {}, append() {} };
+    harness.context.jobsFeedback = { textContent: '', classList: { toggle() {} } };
+    harness.context.makeElement = () => ({ });
+    harness.context.formatDate = () => '';
+    harness.context.document.createElement = () => ({ setAttribute() {}, append() {}, addEventListener() {} });
+    harness.context.clearSelectedOrder = () => { harness.context.selectedOrderBoundary = []; };
+    harness.context.renderAllMapOverlays = () => sourceData.push(harness.context.selectedOrderBoundary.length);
+    harness.context.map = { jumpTo: options => viewports.push(options) };
+    harness.context.selectOrder = async id => { selected.push(id); };
+    harness.context.loadJobs = vm.runInNewContext(`(${loadJobsCode.trim()})`, harness.context);
+    let orderNumber = 0;
+    harness.context.requestJson = async (url, options) => {
+        if (options?.method === 'POST') return { id: `new-${++orderNumber}` };
+        return [{ id: 'old', address: 'Old', photoCount: 0 },
+            { id: 'new-1', address: 'First', photoCount: 0 },
+            { id: 'new-2', address: 'Second', photoCount: 0 }];
+    };
+    for (const address of ['First', 'Second']) {
+        harness.context.verifiedAddress = { address };
+        harness.context.addressInput.value = address;
+        harness.context.boundary = [{ lat: 1, lng: 1 }, { lat: 1, lng: 2 }, { lat: 2, lng: 2 }, { lat: 1, lng: 1 }];
+        await harness.handler(harness.event);
+        assert.equal(harness.context.selectedOrderId, null);
+        assert.equal(harness.context.selectedOrderBoundary.length, 0);
+        assert.equal(harness.context.boundary.length, 0);
+    }
+    assert.deepEqual(selected, []);
+    assert.deepEqual(sourceData, [0, 0]);
+    assert.equal(viewports.length, 2);
+    for (const viewport of viewports) {
+        assert.deepEqual(Array.from(viewport.center), [18.0686, 59.3293]);
+        assert.equal(viewport.zoom, 12);
+    }
+});
+
+for (const [files, enabled, message] of [
+    [[], true, 'Submitting request...'],
+    [[{ size: 10 }], false, 'Submitting request...'],
+    [[{ size: 10 }], true, 'Analyzing images...']
+]) {
+    test(`pending submission shows ${message} with ${files.length} photos and analysis ${enabled}`, async () => {
+        const harness = createHarness(null, files, enabled);
+        let finish;
+        let postCount = 0;
+        let signalStarted;
+        const started = new Promise(resolve => { signalStarted = resolve; });
+        harness.context.requestJson = async url => {
+            if (url === '/api/orders/config') return { imageAnalysisEnabled: enabled };
+            postCount++;
+            return new Promise(resolve => { finish = resolve; signalStarted(); });
+        };
+        const pending = harness.handler(harness.event);
+        await started;
+        assert.equal(harness.submitButton.disabled, true);
+        assert.equal(harness.submissionStatus.hidden, false);
+        assert.equal(harness.submissionMessage.textContent, message);
+        await harness.handler(harness.event);
+        assert.equal(postCount, 1);
+        finish({ id: 'order-1' });
+        await pending;
+        assert.equal(harness.submitButton.disabled, false);
+        assert.equal(harness.submissionStatus.hidden, true);
+        assert.equal(harness.submissionMessage.textContent, '');
+    });
+}
 
 test('failed order submission preserves the form and reports the error', async () => {
     const failure = new Error('Request failed (500).');
@@ -142,4 +247,6 @@ test('failed order submission preserves the form and reports the error', async (
     assert.equal(harness.createFeedback.textContent, failure.message);
     assert.equal(harness.createFeedback.classes.has('error'), true);
     assert.equal(harness.submitButton.disabled, false);
+    assert.equal(harness.submissionStatus.hidden, true);
+    assert.equal(harness.submissionMessage.textContent, '');
 });

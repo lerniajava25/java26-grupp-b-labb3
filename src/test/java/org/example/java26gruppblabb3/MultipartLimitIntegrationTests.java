@@ -21,7 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.datasource.url=jdbc:h2:mem:multipartlimits;DB_CLOSE_DELAY=-1",
         "spring.servlet.multipart.max-file-size=1KB",
         "spring.servlet.multipart.max-request-size=4KB",
-        "spring.docker.compose.enabled=false"
+        "spring.docker.compose.enabled=false",
+        "snowclear.image-analysis.enabled=false"
 })
 @Import(SnowOrderIntegrationTests.TestStorageConfiguration.class)
 class MultipartLimitIntegrationTests {

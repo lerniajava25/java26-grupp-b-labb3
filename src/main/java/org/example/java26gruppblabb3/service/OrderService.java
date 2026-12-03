@@ -16,8 +16,11 @@ import org.example.java26gruppblabb3.storage.PhotoStorage;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -45,11 +48,19 @@ public class OrderService {
     private final OrderRepository repository;
     private final PhotoStorage photoStorage;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate transactions;
+    private final ImageAnalysisService imageAnalysis;
+    private final boolean analysisEnabled;
 
-    public OrderService(OrderRepository repository, PhotoStorage photoStorage, ObjectMapper objectMapper) {
+    public OrderService(OrderRepository repository, PhotoStorage photoStorage, ObjectMapper objectMapper,
+                        PlatformTransactionManager transactionManager, ImageAnalysisService imageAnalysis,
+                        @Value("${snowclear.image-analysis.enabled:false}") boolean analysisEnabled) {
         this.repository = repository;
         this.photoStorage = photoStorage;
         this.objectMapper = objectMapper;
+        this.transactions = new TransactionTemplate(transactionManager);
+        this.imageAnalysis = imageAnalysis;
+        this.analysisEnabled = analysisEnabled;
     }
 
     public List<OrderSummary> getOpenOrders() {
@@ -60,7 +71,6 @@ public class OrderService {
         return toDetails(findOrder(id));
     }
 
-    @Transactional
     public OrderDetails createOrder(
             String customerName,
             String customerContact,
@@ -76,6 +86,21 @@ public class OrderService {
         PolygonValidator.validate(boundary);
         List<ValidatedPhoto> validPhotos = validatePhotos(photos);
 
+        if (analysisEnabled) {
+            for (ValidatedPhoto photo : validPhotos) {
+                ImageAnalysisService.Result result = imageAnalysis.analyze(photo.contentType(), photo.bytes());
+                if (result == ImageAnalysisService.Result.SNOW_ABSENT) {
+                    throw new IllegalArgumentException("The image does not show snow relevant to snow clearing. Please choose another image.");
+                }
+                if (result == ImageAnalysisService.Result.UNCERTAIN) {
+                    throw new IllegalArgumentException("Snow could not be determined. Please provide a clearer image.");
+                }
+                if (result != ImageAnalysisService.Result.SNOW_PRESENT) {
+                    throw new GeminiService.GeminiException("Image analysis returned an invalid response.");
+                }
+            }
+        }
+
         String boundaryJson;
         try {
             boundaryJson = objectMapper.writeValueAsString(boundary);
@@ -86,23 +111,25 @@ public class OrderService {
         UUID orderId = UUID.randomUUID();
         List<String> uploadedKeys = new ArrayList<>();
         try {
-            for (ValidatedPhoto photo : validPhotos) {
-                String key = "orders/" + orderId + "/" + UUID.randomUUID();
-                try {
-                    photoStorage.put(key, photo.contentType(), photo.bytes());
-                } catch (RuntimeException exception) {
-                    throw new PhotoStorageException("Photo storage is unavailable. Check Garage settings and bucket.", exception);
+            return transactions.execute(status -> {
+                for (ValidatedPhoto photo : validPhotos) {
+                    String key = "orders/" + orderId + "/" + UUID.randomUUID();
+                    try {
+                        photoStorage.put(key, photo.contentType(), photo.bytes());
+                    } catch (RuntimeException exception) {
+                        throw new PhotoStorageException("Photo storage is unavailable. Check Garage settings and bucket.", exception);
+                    }
+                    uploadedKeys.add(key);
+                    photo.objectKey(key);
                 }
-                uploadedKeys.add(key);
-                photo.objectKey(key);
-            }
 
-            repository.insertOrder(orderId, normalizedCustomerName, normalizedCustomerContact, normalizedAddress,
-                    normalizedNotes, boundaryJson, LocalDateTime.now());
-            for (ValidatedPhoto photo : validPhotos) {
-                repository.insertPhoto(photo.id(), orderId, photo.objectKey(), photo.fileName(), photo.contentType());
-            }
-            return getOrder(orderId);
+                repository.insertOrder(orderId, normalizedCustomerName, normalizedCustomerContact, normalizedAddress,
+                        normalizedNotes, boundaryJson, LocalDateTime.now());
+                for (ValidatedPhoto photo : validPhotos) {
+                    repository.insertPhoto(photo.id(), orderId, photo.objectKey(), photo.fileName(), photo.contentType());
+                }
+                return getOrder(orderId);
+            });
         } catch (RuntimeException exception) {
             for (String key : uploadedKeys) {
                 try {

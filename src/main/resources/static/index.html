@@ -109,6 +109,10 @@
         .primary-button:disabled { cursor: wait; opacity: .65; }
         .feedback { min-height: 1.2rem; margin: .2rem 0 0; color: #176f5d; font-size: .87rem; }
         .feedback.error { color: #a33b2f; }
+        .submission-status { display: flex; align-items: center; gap: .5rem; color: #176f5d; font-size: .87rem; }
+        .spinner { width: 1rem; height: 1rem; border: 2px solid #cce9df; border-top-color: #176f5d; border-radius: 50%; animation: spin .8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
         .map-card { overflow: hidden; }
         .map-heading { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 1.1rem; }
         .map-heading span { color: #71817b; font-size: .8rem; }
@@ -223,6 +227,7 @@
                 </div>
                 <p id="boundaryHint" class="hint">Search for and select an address before drawing the clearing area.</p>
                 <button id="submitOrder" class="primary-button" type="submit">Post clearing request</button>
+                <div id="submissionStatus" class="submission-status" role="status" aria-live="polite" hidden><span class="spinner" aria-hidden="true"></span><span id="submissionMessage"></span></div>
                 <p id="createFeedback" class="feedback" role="status" aria-live="polite"></p>
             </form>
         </div>
@@ -687,6 +692,8 @@
     document.getElementById('orderForm').addEventListener('submit', async event => {
         event.preventDefault();
         const orderForm = event.currentTarget;
+        const submitButton = document.getElementById('submitOrder');
+        if (submitButton.disabled) return;
         validateCustomerName();
         validateCustomerContact();
         if (!orderForm.reportValidity()) return;
@@ -720,11 +727,19 @@
         formData.set('address', verifiedAddress.address);
         formData.set('boundary', JSON.stringify(boundary));
         for (const file of files) formData.append('photos', file);
-        const submitButton = document.getElementById('submitOrder');
         submitButton.disabled = true;
-        showFeedback(createFeedback, 'Posting your request…');
+        const submissionStatus = document.getElementById('submissionStatus');
+        const submissionMessage = document.getElementById('submissionMessage');
+        submissionMessage.textContent = 'Submitting request...';
+        submissionStatus.hidden = false;
         try {
-            const order = await requestJson('/api/orders', { method: 'POST', body: formData });
+            if (files.length > 0) {
+                try {
+                    const config = await requestJson('/api/orders/config');
+                    if (config.imageAnalysisEnabled === true) submissionMessage.textContent = 'Analyzing images...';
+                } catch (_) { /* Submission can proceed if the status setting is unavailable. */ }
+            }
+            await requestJson('/api/orders', { method: 'POST', body: formData });
             orderForm.reset();
             verifiedAddress = null;
             addressResults.replaceChildren();
@@ -733,19 +748,24 @@
             addressFeedback.textContent = 'Search for and select a matching address before posting your request.';
             boundary = [];
             drawingPoints = [];
+            selectedOrderId = null;
+            selectedOrderBoundary = [];
+            jobDetail.hidden = true;
             setDrawingMode(false);
             editingMode = false;
             clearVertexMarkers();
             drawAreaButton.classList.remove('active');
             renderAllMapOverlays();
+            if (map) map.jumpTo({ center: [18.0686, 59.3293], zoom: 12, bearing: 0, pitch: 0 });
             updateBoundaryHint();
             showFeedback(createFeedback, 'Request posted. Clearers can now review the area and claim the job.');
             await loadJobs();
-            if (order.id) selectedOrderId = order.id;
         } catch (error) {
             showFeedback(createFeedback, error.message, true);
         } finally {
             submitButton.disabled = false;
+            submissionStatus.hidden = true;
+            submissionMessage.textContent = '';
         }
     });
 

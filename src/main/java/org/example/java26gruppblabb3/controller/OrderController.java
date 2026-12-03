@@ -10,6 +10,7 @@ import org.example.java26gruppblabb3.service.OrderService;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -26,6 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @RestController
@@ -36,10 +38,18 @@ public class OrderController {
 
     private final OrderService orderService;
     private final ObjectMapper objectMapper;
+    private final boolean imageAnalysisEnabled;
 
-    public OrderController(OrderService orderService, ObjectMapper objectMapper) {
+    public OrderController(OrderService orderService, ObjectMapper objectMapper,
+                           @Value("${snowclear.image-analysis.enabled:false}") boolean imageAnalysisEnabled) {
         this.orderService = orderService;
         this.objectMapper = objectMapper;
+        this.imageAnalysisEnabled = imageAnalysisEnabled;
+    }
+
+    @GetMapping("/config")
+    public Map<String, Boolean> getConfig() {
+        return Map.of("imageAnalysisEnabled", imageAnalysisEnabled);
     }
 
     @GetMapping

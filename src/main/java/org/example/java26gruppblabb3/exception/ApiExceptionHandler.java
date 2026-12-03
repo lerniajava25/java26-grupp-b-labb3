@@ -1,5 +1,7 @@
 package org.example.java26gruppblabb3.exception;
 
+import org.example.java26gruppblabb3.service.GeminiService;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -36,6 +38,12 @@ public class ApiExceptionHandler {
     @ExceptionHandler(PhotoStorageException.class)
     public ResponseEntity<ApiError> handleStorageUnavailable(PhotoStorageException exception) {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(new ApiError(exception.getMessage()));
+    }
+
+    @ExceptionHandler(GeminiService.GeminiException.class)
+    public ResponseEntity<ApiError> handleAnalysisUnavailable(GeminiService.GeminiException exception) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(new ApiError(
+                "Snow image analysis is unavailable. Please try again later or contact the administrator."));
     }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)

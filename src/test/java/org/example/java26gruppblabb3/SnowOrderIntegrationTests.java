@@ -44,7 +44,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:snowclearing;DB_CLOSE_DELAY=-1")
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:snowclearing;DB_CLOSE_DELAY=-1",
+        "snowclear.image-analysis.enabled=false"})
 @AutoConfigureMockMvc
 @Import(SnowOrderIntegrationTests.TestStorageConfiguration.class)
 class SnowOrderIntegrationTests {
