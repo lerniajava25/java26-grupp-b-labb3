@@ -59,19 +59,25 @@ function createHarness(requestError = null, files = [], enabled = false) {
         }
     };
     let formDataForm = null;
+    let submittedData;
 
     class FakeFormData {
         constructor(actualForm) {
             formDataForm = actualForm;
+            this.photos = ['native-file'];
+            submittedData = this;
         }
 
-        delete() {}
+        delete(name) { if (name === 'photos') this.photos = []; }
         set() {}
-        append() {}
+        append(name, value) { if (name === 'photos') this.photos.push(value); }
     }
 
     const context = {
         FormData: FakeFormData,
+        selectedPhotos: files.map(file => ({ file })),
+        setPhotoSelectionPending(pending) { context.photoPending = pending; },
+        clearSelectedPhotos() { context.selectedPhotos.length = 0; },
         boundary,
         boundaryHint,
         createFeedback,
@@ -133,6 +139,7 @@ function createHarness(requestError = null, files = [], enabled = false) {
         handler,
         get clearLayersCount() { return clearLayersCount; },
         get formDataForm() { return formDataForm; },
+        get submittedData() { return submittedData; },
         get preventedDefault() { return preventedDefault; },
         get resetCount() { return resetCount; },
         submitButton,
@@ -222,6 +229,7 @@ for (const [files, enabled, message] of [
         const pending = harness.handler(harness.event);
         await started;
         assert.equal(harness.submitButton.disabled, true);
+        assert.equal(harness.context.photoPending, true);
         assert.equal(harness.submissionStatus.hidden, false);
         assert.equal(harness.submissionMessage.textContent, message);
         await harness.handler(harness.event);
@@ -229,6 +237,7 @@ for (const [files, enabled, message] of [
         finish({ id: 'order-1' });
         await pending;
         assert.equal(harness.submitButton.disabled, false);
+        assert.equal(harness.context.photoPending, false);
         assert.equal(harness.submissionStatus.hidden, true);
         assert.equal(harness.submissionMessage.textContent, '');
     });
@@ -236,7 +245,8 @@ for (const [files, enabled, message] of [
 
 test('failed order submission preserves the form and reports the error', async () => {
     const failure = new Error('Request failed (500).');
-    const harness = createHarness(failure);
+    const file = { name: 'snow.png', size: 10 };
+    const harness = createHarness(failure, [file]);
     const handler = vm.runInNewContext(`(async event => {${handlerBody}\n})`, harness.context);
 
     await handler(harness.event);
@@ -249,4 +259,17 @@ test('failed order submission preserves the form and reports the error', async (
     assert.equal(harness.submitButton.disabled, false);
     assert.equal(harness.submissionStatus.hidden, true);
     assert.equal(harness.submissionMessage.textContent, '');
+    assert.equal(harness.context.selectedPhotos[0].file, file);
+    assert.equal(harness.context.photoPending, false);
+});
+
+test('submission sends only selected files once and clears them after success', async () => {
+    const first = { name: 'first.jpg', size: 10 };
+    const removed = { name: 'removed.jpg', size: 10 };
+    const last = { name: 'last.png', size: 10 };
+    const harness = createHarness(null, [first, removed, last]);
+    harness.context.selectedPhotos.splice(1, 1);
+    await harness.handler(harness.event);
+    assert.deepEqual(harness.submittedData.photos, [first, last]);
+    assert.equal(harness.context.selectedPhotos.length, 0);
 });
