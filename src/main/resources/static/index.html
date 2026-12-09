@@ -28,6 +28,7 @@
             background: #fff;
             border-bottom: 1px solid #dfe8e4;
         }
+        .topbar-actions { display: flex; align-items: center; gap: 1.25rem; margin-left: auto; }
         .brand { display: flex; align-items: center; gap: .75rem; }
         .brand-mark {
             display: grid;
@@ -42,6 +43,8 @@
         .brand h1 { margin: 0; font-size: 1.2rem; letter-spacing: -.03em; }
         .brand p { margin: .15rem 0 0; color: #61736e; font-size: .82rem; }
         .nav { display: flex; gap: .5rem; }
+        .account-controls { display: flex; align-items: center; gap: .45rem; color: #71817b; font-size: .76rem; }
+        .account-status { max-width: 13rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .nav button, .secondary-button {
             border: 1px solid #d7e2dd;
             border-radius: .7rem;
@@ -107,6 +110,15 @@
         }
         .primary-button:hover { background: #105b4c; }
         .primary-button:disabled { cursor: wait; opacity: .65; }
+        .account-controls button { border: 0; border-radius: .5rem; padding: .35rem .5rem; background: transparent; color: #536960; font-size: .76rem; font-weight: 650; }
+        .account-controls button:hover { background: #f0f5f2; }
+        .sign-in-wrap { width: min(720px, calc(100% - 2rem)); margin: 1.5rem auto 2.5rem; }
+        .sign-in-card { display: grid; grid-template-columns: minmax(0, .9fr) minmax(250px, 1fr); align-items: center; gap: 2rem; padding: clamp(1.25rem, 3vw, 2rem); }
+        .sign-in-copy h2 { margin: .35rem 0 .5rem; font-size: clamp(1.35rem, 3vw, 1.8rem); letter-spacing: -.04em; }
+        .sign-in-copy p { margin: 0; color: #65756f; font-size: .9rem; line-height: 1.55; }
+        .eyebrow { color: #27816c; font-size: .75rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+        .sign-in-form { gap: .7rem; }
+        .sign-in-form .primary-button { margin-top: .2rem; }
         .feedback { min-height: 1.2rem; margin: .2rem 0 0; color: #176f5d; font-size: .87rem; }
         .feedback.error { color: #a33b2f; }
         .map-card { overflow: hidden; }
@@ -160,10 +172,14 @@
             .workspace { grid-template-columns: 1fr; }
             #map { height: 55vh; min-height: 360px; }
         }
+        @media (max-width: 700px) {
+            .sign-in-card { grid-template-columns: 1fr; gap: 1.1rem; }
+        }
         @media (max-width: 560px) {
             .topbar { align-items: flex-start; flex-direction: column; }
-            .nav { width: 100%; }
+            .topbar-actions { width: 100%; margin-left: 0; justify-content: space-between; gap: .6rem; }
             .nav button { flex: 1; }
+            .account-controls { flex-shrink: 0; }
             .map-heading { align-items: flex-start; flex-direction: column; gap: .3rem; }
         }
     </style>
@@ -177,16 +193,44 @@
             <p>Local snow-clearing, clearly marked</p>
         </div>
     </div>
-    <nav class="nav" aria-label="Main navigation">
-        <button id="newOrderTab" class="active" type="button">Request clearing</button>
-        <button id="jobsTab" type="button">Find a job</button>
-    </nav>
+    <div class="topbar-actions">
+        <nav id="workflowNav" class="nav" aria-label="Main navigation" hidden>
+            <button id="newOrderTab" class="active" type="button">Request clearing</button>
+            <button id="jobsTab" type="button">Find a job</button>
+        </nav>
+        <div class="account-controls">
+            <span id="accountStatus" class="account-status">Checking sign-in…</span>
+            <button id="logoutButton" type="button" hidden>Sign out</button>
+        </div>
+    </div>
 </header>
 <section class="intro">
     <h2>Make winter work easier.</h2>
     <p>Mark exactly where snow needs to go, then share a few photos for context.</p>
 </section>
-<main class="workspace">
+<section id="signInPanel" class="sign-in-wrap" hidden>
+    <div class="card sign-in-card">
+        <div class="sign-in-copy">
+            <span class="eyebrow">Welcome to SnowClear</span>
+            <h2>Sign in to get started</h2>
+            <p>Request snow clearing or find local jobs with one account. Use the demo account provided for this prototype; new accounts are not available yet.</p>
+        </div>
+        <form id="signInForm" class="sign-in-form" action="/login" method="post">
+            <div class="field">
+                <label for="loginUsername">Username</label>
+                <input id="loginUsername" name="username" autocomplete="username" required>
+            </div>
+            <div class="field">
+                <label for="loginPassword">Password</label>
+                <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
+            </div>
+            <input id="loginCsrfToken" type="hidden" name="_csrf">
+            <button class="primary-button" type="submit">Sign in</button>
+            <p id="loginFeedback" class="feedback" role="status" aria-live="polite"></p>
+        </form>
+    </div>
+</section>
+<main id="workspace" class="workspace" hidden>
     <section class="card panel" aria-label="Order and job panel">
         <div id="createPanel">
             <h3>Request snow clearing</h3>
@@ -227,8 +271,8 @@
             </form>
         </div>
         <div id="jobsPanel" hidden>
-            <h3>Available jobs</h3>
-            <p class="panel-intro">Choose an open request to see its marked boundary and photos. The first clearer to claim it gets the job.</p>
+            <h3 id="jobsHeading">Available jobs</h3>
+            <p id="jobsIntro" class="panel-intro">Choose an open request to see its marked boundary and photos. The first clearer to claim it gets the job.</p>
             <button id="refreshJobs" class="secondary-button" type="button">Refresh jobs</button>
             <div id="jobList" class="job-list" aria-live="polite"></div>
             <div id="jobDetail" class="order-details" hidden></div>
@@ -251,11 +295,17 @@
         <div id="map" role="application" aria-label="Map for marking or viewing snow-clearing areas"></div>
     </section>
 </main>
-<footer>Prototype notice: names and contact details are not account-authenticated. Share only information needed to arrange the work.</footer>
 <script src="https://unpkg.com/maplibre-gl@5.6.2/dist/maplibre-gl.js"></script>
 <script>
     const createPanel = document.getElementById('createPanel');
     const jobsPanel = document.getElementById('jobsPanel');
+    const workspace = document.getElementById('workspace');
+    const signInPanel = document.getElementById('signInPanel');
+    const workflowNav = document.getElementById('workflowNav');
+    const accountStatus = document.getElementById('accountStatus');
+    const logoutButton = document.getElementById('logoutButton');
+    const loginCsrfToken = document.getElementById('loginCsrfToken');
+    const loginFeedback = document.getElementById('loginFeedback');
     const createFeedback = document.getElementById('createFeedback');
     const jobsFeedback = document.getElementById('jobsFeedback');
     const jobList = document.getElementById('jobList');
@@ -284,6 +334,9 @@
     let drawingMode = false;
     let editingMode = false;
     let mapAvailable = false;
+    let csrfToken = null;
+    let csrfHeaderName = 'X-CSRF-TOKEN';
+    let currentRole = null;
 
     function setDrawingMode(active) {
         drawingMode = active;
@@ -472,6 +525,7 @@
 
     initializeMap();
     updateBoundaryHint();
+    initializeSession();
 
     drawAreaButton.addEventListener('click', () => {
         if (!verifiedAddress) return;
@@ -639,9 +693,72 @@
     document.getElementById('newOrderTab').addEventListener('click', () => setView(false));
     document.getElementById('jobsTab').addEventListener('click', () => setView(true));
     document.getElementById('refreshJobs').addEventListener('click', loadJobs);
+    logoutButton.addEventListener('click', async () => {
+        logoutButton.disabled = true;
+        try {
+            await requestJson('/logout', { method: 'POST' });
+            window.location.assign('/');
+        } catch (error) {
+            accountStatus.textContent = error.message;
+            logoutButton.disabled = false;
+        }
+    });
 
-    async function requestJson(url, options) {
-        const response = await fetch(url, options);
+    async function initializeSession() {
+        try {
+            const session = await requestJson('/api/session');
+            csrfToken = session.csrfToken;
+            csrfHeaderName = session.csrfHeaderName || csrfHeaderName;
+            if (!session.authenticated) {
+                accountStatus.textContent = 'Not signed in';
+                workflowNav.hidden = true;
+                loginCsrfToken.name = session.csrfParameterName || '_csrf';
+                loginCsrfToken.value = csrfToken || '';
+                signInPanel.hidden = false;
+                if (new URLSearchParams(window.location.search).has('loginError')) {
+                    showFeedback(loginFeedback, 'That username and password did not match. Please try again.', true);
+                }
+                return;
+            }
+
+            currentRole = session.role;
+            accountStatus.textContent = `${session.username} · ${session.role}`;
+            logoutButton.hidden = false;
+            workspace.hidden = false;
+            signInPanel.hidden = true;
+            workflowNav.hidden = false;
+            document.getElementById('newOrderTab').hidden = false;
+            document.getElementById('jobsTab').hidden = false;
+            if (session.role === 'USER') {
+                document.getElementById('jobsHeading').textContent = 'Your requests';
+                document.getElementById('jobsIntro').textContent = 'Review requests you created, including ones that have already been claimed.';
+                document.getElementById('refreshJobs').textContent = 'Refresh requests';
+            } else if (session.role === 'CLEARER') {
+                document.getElementById('jobsHeading').textContent = 'Available jobs';
+                document.getElementById('jobsIntro').textContent = 'Choose an open request to see its marked boundary and photos. The first clearer to claim it gets the job.';
+                document.getElementById('refreshJobs').textContent = 'Refresh jobs';
+            } else {
+                workspace.hidden = true;
+                signInPanel.hidden = false;
+                workflowNav.hidden = true;
+                return;
+            }
+            setView(session.role === 'CLEARER');
+        } catch (error) {
+            accountStatus.textContent = 'Sign-in status unavailable';
+            signInPanel.hidden = false;
+        }
+    }
+
+    async function requestJson(url, options = {}) {
+        const requestOptions = { ...options };
+        const headers = new Headers(options.headers || {});
+        const method = (options.method || 'GET').toUpperCase();
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrfToken) {
+            headers.set(csrfHeaderName, csrfToken);
+        }
+        requestOptions.headers = headers;
+        const response = await fetch(url, requestOptions);
         let body = {};
         try { body = await response.json(); } catch (_) { /* A non-JSON error still gets a useful fallback. */ }
         if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
@@ -703,12 +820,15 @@
     });
 
     async function loadJobs() {
-        showFeedback(jobsFeedback, 'Loading open requests…');
+        const viewingOwnRequests = currentRole === 'USER';
+        showFeedback(jobsFeedback, viewingOwnRequests ? 'Loading your requests…' : 'Loading open requests…');
         try {
             openOrders = await requestJson('/api/orders');
             jobList.replaceChildren();
             if (openOrders.length === 0) {
-                jobList.append(makeElement('div', 'empty-state', 'No open requests at the moment. Refresh later to check for new work.'));
+                jobList.append(makeElement('div', 'empty-state', viewingOwnRequests
+                    ? 'You have not posted any requests yet.'
+                    : 'No open requests at the moment. Refresh later to check for new work.'));
                 jobDetail.hidden = true;
                 clearSelectedOrder();
             } else {
@@ -716,9 +836,10 @@
                     const button = document.createElement('button');
                     button.type = 'button';
                     button.className = `job-card${order.id === selectedOrderId ? ' selected' : ''}`;
-                    button.setAttribute('aria-label', `View job at ${order.address}`);
+                    button.setAttribute('aria-label', `View ${viewingOwnRequests ? 'request' : 'job'} at ${order.address}`);
                     button.append(makeElement('strong', '', order.address));
-                    button.append(makeElement('span', '', `${order.photoCount} photo${order.photoCount === 1 ? '' : 's'} · ${formatDate(order.createdAt)}`));
+                    const status = viewingOwnRequests ? `${order.status.toLowerCase()} · ` : '';
+                    button.append(makeElement('span', '', `${status}${order.photoCount} photo${order.photoCount === 1 ? '' : 's'} · ${formatDate(order.createdAt)}`));
                     button.append(makeElement('span', '', order.notes || 'No extra instructions provided.'));
                     button.addEventListener('click', () => selectOrder(order.id));
                     jobList.append(button);
@@ -772,7 +893,7 @@
             photos.append(image);
         }
         if (order.photos.length > 0) jobDetail.append(photos);
-        if (order.status === 'OPEN') {
+        if (currentRole === 'CLEARER' && order.status === 'OPEN') {
             const claimForm = document.createElement('form');
             claimForm.className = 'claim-form';
             claimForm.append(makeElement('h4', '', 'Claim this job'));
@@ -802,7 +923,7 @@
                 }
             });
             jobDetail.append(claimForm);
-        } else {
+        } else if (order.status === 'CLAIMED') {
             jobDetail.append(makeElement('p', 'detail-line', `Claimed by ${order.clearerName} · ${order.clearerContact}`));
         }
 

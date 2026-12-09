@@ -13,6 +13,7 @@ record OrderRow(
         String status,
         String clearerName,
         String clearerContact,
+        String createdBy,
         LocalDateTime createdAt
 ) {
 }

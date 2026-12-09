@@ -20,7 +20,7 @@ const handlerBody = html.slice(handlerStartIndex + handlerStart.length, handlerE
 function createHarness(requestError = null) {
     let currentTarget;
     let resetCount = 0;
-    let clearLayersCount = 0;
+    let renderAllMapOverlaysCount = 0;
     let preventedDefault = false;
     const form = {
         reset() {
@@ -45,11 +45,6 @@ function createHarness(requestError = null) {
     };
     const boundaryHint = { textContent: '' };
     const boundary = [{ lat: 1, lng: 1 }, { lat: 1, lng: 2 }, { lat: 2, lng: 2 }, { lat: 1, lng: 1 }];
-    const drawingLayer = {
-        clearLayers() {
-            clearLayersCount++;
-        }
-    };
     let formDataForm = null;
 
     class FakeFormData {
@@ -64,9 +59,22 @@ function createHarness(requestError = null) {
 
     const context = {
         FormData: FakeFormData,
+        addressFeedback: { textContent: '' },
+        addressInput: {
+            value: '42 Snow Street',
+            focus() {}
+        },
+        addressResults: {
+            hidden: false,
+            replaceChildren() {}
+        },
         boundary,
         boundaryHint,
+        clearAddressMarker() {},
+        clearVertexMarkers() {},
         createFeedback,
+        drawAreaButton: { classList: { remove() {} } },
+        drawingPoints: [],
         document: {
             getElementById(id) {
                 if (id === 'orderForm') return form;
@@ -75,17 +83,26 @@ function createHarness(requestError = null) {
                 throw new Error(`Unexpected element id: ${id}`);
             }
         },
-        drawingLayer,
+        editingMode: false,
         loadJobs: async () => {},
+        renderAllMapOverlays() {
+            renderAllMapOverlaysCount++;
+        },
         requestJson: async () => {
             currentTarget = null;
             if (requestError) throw requestError;
             return { id: 'order-1' };
         },
+        selectedOrderId: null,
+        setDrawingMode() {},
         showFeedback(element, message, isError = false) {
             element.textContent = message;
             element.classList.toggle('error', isError);
-        }
+        },
+        updateBoundaryHint() {
+            boundaryHint.textContent = 'No area drawn yet. Use the polygon tool on the map.';
+        },
+        verifiedAddress: { address: '42 Snow Street' }
     };
     const handler = vm.runInNewContext(`(async event => {${handlerBody}\n})`, context);
     const event = {
@@ -102,7 +119,7 @@ function createHarness(requestError = null) {
         event,
         form,
         handler,
-        get clearLayersCount() { return clearLayersCount; },
+        get renderAllMapOverlaysCount() { return renderAllMapOverlaysCount; },
         get formDataForm() { return formDataForm; },
         get preventedDefault() { return preventedDefault; },
         get resetCount() { return resetCount; },
@@ -121,7 +138,7 @@ test('successful order submission resets the form after the async request', asyn
     assert.equal(harness.preventedDefault, true);
     assert.equal(harness.formDataForm, harness.form);
     assert.equal(harness.resetCount, 1);
-    assert.equal(harness.clearLayersCount, 1);
+    assert.equal(harness.renderAllMapOverlaysCount, 1);
     assert.equal(harness.context.boundary.length, 0);
     assert.equal(harness.boundaryHint.textContent, 'No area drawn yet. Use the polygon tool on the map.');
     assert.match(harness.createFeedback.textContent, /Request posted/);
@@ -137,7 +154,7 @@ test('failed order submission preserves the form and reports the error', async (
     await handler(harness.event);
 
     assert.equal(harness.resetCount, 0);
-    assert.equal(harness.clearLayersCount, 0);
+    assert.equal(harness.renderAllMapOverlaysCount, 0);
     assert.equal(harness.context.boundary.length, 4);
     assert.equal(harness.createFeedback.textContent, failure.message);
     assert.equal(harness.createFeedback.classes.has('error'), true);
