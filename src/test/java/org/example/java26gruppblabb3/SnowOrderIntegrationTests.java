@@ -1,7 +1,5 @@
 package org.example.java26gruppblabb3;
 
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,8 +12,11 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -80,15 +81,54 @@ class SnowOrderIntegrationTests {
         String orderId = order.get("id").asText();
         String photoId = order.get("photos").get(0).get("id").asText();
 
-        mockMvc.perform(get("/api/orders"))
+        mockMvc.perform(get("/api/orders")
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].address").value("42 Snow Street"))
                 .andExpect(jsonPath("$[0].photoCount").value(1));
-        mockMvc.perform(get("/api/orders/{orderId}/photos/{photoId}", orderId, photoId))
+        mockMvc.perform(get("/api/orders/{orderId}/photos/{photoId}", orderId, photoId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER")))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("image/png"))
                 .andExpect(content().bytes(imageBytes));
         assertEquals(1, photoStorage.size());
+    }
+
+    @Test
+    void regularUsersOnlySeeTheirOwnOrdersAndPhotos() throws Exception {
+        byte[] imageBytes = createPng();
+        MvcResult ownResult = mockMvc.perform(validOrder(image("own.png", "image/png", imageBytes)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        MvcResult otherResult = mockMvc.perform(validOrder(image("other.png", "image/png", imageBytes),
+                        VALID_BOUNDARY, "another-user"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        JsonNode ownOrder = objectMapper.readTree(ownResult.getResponse().getContentAsString());
+        JsonNode otherOrder = objectMapper.readTree(otherResult.getResponse().getContentAsString());
+        String ownOrderId = ownOrder.get("id").asText();
+        String ownPhotoId = ownOrder.get("photos").get(0).get("id").asText();
+        String otherOrderId = otherOrder.get("id").asText();
+        String otherPhotoId = otherOrder.get("photos").get(0).get("id").asText();
+
+        mockMvc.perform(get("/api/orders")
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(ownOrderId))
+                .andExpect(jsonPath("$.length()").value(1));
+        mockMvc.perform(get("/api/orders/{orderId}", ownOrderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/orders/{orderId}", otherOrderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/orders/{orderId}/photos/{photoId}", ownOrderId, ownPhotoId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(imageBytes));
+        mockMvc.perform(get("/api/orders/{orderId}/photos/{photoId}", otherOrderId, otherPhotoId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
+                .andExpect(status().isNotFound());
     }
 
     @Test
@@ -101,7 +141,9 @@ class SnowOrderIntegrationTests {
         mockMvc.perform(validOrder(image("notes.txt", "text/plain", "not an image".getBytes())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("Photos must be valid JPEG, PNG, or GIF images."));
-        mockMvc.perform(get("/api/orders")).andExpect(jsonPath("$").isEmpty());
+        mockMvc.perform(get("/api/orders")
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER")))
+                .andExpect(jsonPath("$").isEmpty());
     }
 
     @Test
@@ -121,10 +163,13 @@ class SnowOrderIntegrationTests {
                     first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)));
             assertTrue(statuses.contains(200));
             assertTrue(statuses.contains(409));
-            mockMvc.perform(get("/api/orders/{orderId}", orderId))
+            mockMvc.perform(get("/api/orders/{orderId}", orderId)
+                            .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER")))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.status").value("CLAIMED"));
-            mockMvc.perform(get("/api/orders")).andExpect(jsonPath("$").isEmpty());
+            mockMvc.perform(get("/api/orders")
+                            .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER")))
+                    .andExpect(jsonPath("$").isEmpty());
         } finally {
             executor.shutdownNow();
         }
@@ -140,6 +185,8 @@ class SnowOrderIntegrationTests {
     private int claimStatus(String orderId, byte[] requestBody) {
         try {
             return mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                            .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER"))
+                            .with(SecurityMockMvcRequestPostProcessors.csrf())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(requestBody))
                     .andReturn().getResponse().getStatus();
@@ -158,7 +205,17 @@ class SnowOrderIntegrationTests {
             MockMultipartFile photo,
             String boundary
     ) {
+        return validOrder(photo, boundary, "snowuser");
+    }
+
+    private static org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder validOrder(
+            MockMultipartFile photo,
+            String boundary,
+            String username
+    ) {
         var request = multipart("/api/orders")
+                .with(SecurityMockMvcRequestPostProcessors.user(username).roles("USER"))
+                .with(SecurityMockMvcRequestPostProcessors.csrf())
                 .param("customerName", "Casey Customer")
                 .param("customerContact", "casey@example.test")
                 .param("address", "42 Snow Street")

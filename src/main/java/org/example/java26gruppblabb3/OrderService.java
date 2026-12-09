@@ -39,16 +39,17 @@ public class OrderService {
         this.objectMapper = objectMapper;
     }
 
-    public List<OrderSummary> getOpenOrders() {
-        return repository.findOpenOrders();
+    public List<OrderSummary> getOrders(String username, boolean clearer) {
+        return clearer ? repository.findOpenOrders() : repository.findOrdersCreatedBy(username);
     }
 
-    public OrderDetails getOrder(UUID id) {
-        return toDetails(findOrder(id));
+    public OrderDetails getOrder(UUID id, String username, boolean clearer) {
+        return toDetails(findAccessibleOrder(id, username, clearer));
     }
 
     @Transactional
     public OrderDetails createOrder(
+            String createdBy,
             String customerName,
             String customerContact,
             String address,
@@ -84,12 +85,12 @@ public class OrderService {
                 photo.objectKey(key);
             }
 
-            repository.insertOrder(orderId, normalizedCustomerName, normalizedCustomerContact, normalizedAddress,
-                    normalizedNotes, boundaryJson, LocalDateTime.now());
+            repository.insertOrder(orderId, createdBy, normalizedCustomerName, normalizedCustomerContact,
+                    normalizedAddress, normalizedNotes, boundaryJson, LocalDateTime.now());
             for (ValidatedPhoto photo : validPhotos) {
                 repository.insertPhoto(photo.id(), orderId, photo.objectKey(), photo.fileName(), photo.contentType());
             }
-            return getOrder(orderId);
+            return toDetails(findOrder(orderId));
         } catch (RuntimeException exception) {
             for (String key : uploadedKeys) {
                 try {
@@ -112,10 +113,11 @@ public class OrderService {
             }
             throw new OrderConflictException("This order has already been claimed.");
         }
-        return getOrder(orderId);
+        return toDetails(findOrder(orderId));
     }
 
-    public byte[] getPhoto(UUID orderId, UUID photoId) {
+    public byte[] getPhoto(UUID orderId, UUID photoId, String username, boolean clearer) {
+        findAccessibleOrder(orderId, username, clearer);
         OrderPhotoRow photo = repository.findPhoto(orderId, photoId)
                 .orElseThrow(() -> new OrderNotFoundException("Photo not found."));
         try {
@@ -125,7 +127,8 @@ public class OrderService {
         }
     }
 
-    public String getPhotoContentType(UUID orderId, UUID photoId) {
+    public String getPhotoContentType(UUID orderId, UUID photoId, String username, boolean clearer) {
+        findAccessibleOrder(orderId, username, clearer);
         return repository.findPhoto(orderId, photoId)
                 .orElseThrow(() -> new OrderNotFoundException("Photo not found."))
                 .contentType();
@@ -133,6 +136,14 @@ public class OrderService {
 
     private OrderRow findOrder(UUID id) {
         return repository.findOrder(id).orElseThrow(() -> new OrderNotFoundException("Order not found."));
+    }
+
+    private OrderRow findAccessibleOrder(UUID id, String username, boolean clearer) {
+        OrderRow order = findOrder(id);
+        if (!clearer && !username.equals(order.createdBy())) {
+            throw new OrderNotFoundException("Order not found.");
+        }
+        return order;
     }
 
     private OrderDetails toDetails(OrderRow row) {
