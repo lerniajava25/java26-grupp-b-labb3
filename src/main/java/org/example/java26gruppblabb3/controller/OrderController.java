@@ -15,6 +15,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -53,13 +54,13 @@ public class OrderController {
     }
 
     @GetMapping
-    public List<OrderSummary> getOpenOrders() {
-        return orderService.getOpenOrders();
+    public List<OrderSummary> getOrders(Authentication authentication) {
+        return orderService.getOrders(authentication.getName(), isClearer(authentication));
     }
 
     @GetMapping("/{orderId}")
-    public OrderDetails getOrder(@PathVariable UUID orderId) {
-        return orderService.getOrder(orderId);
+    public OrderDetails getOrder(@PathVariable UUID orderId, Authentication authentication) {
+        return orderService.getOrder(orderId, authentication.getName(), isClearer(authentication));
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -69,7 +70,8 @@ public class OrderController {
             @RequestParam String address,
             @RequestParam(defaultValue = "") String notes,
             @RequestParam String boundary,
-            @RequestParam(required = false) MultipartFile[] photos
+            @RequestParam(required = false) MultipartFile[] photos,
+            Authentication authentication
     ) {
         List<GeoPoint> points;
         try {
@@ -90,7 +92,7 @@ public class OrderController {
         }
 
         return ResponseEntity.status(HttpStatus.CREATED).body(orderService.createOrder(
-                customerName, customerContact, address, notes, points, photoUploads));
+                authentication.getName(), customerName, customerContact, address, notes, points, photoUploads));
     }
 
     @PostMapping("/{orderId}/claim")
@@ -99,13 +101,23 @@ public class OrderController {
     }
 
     @GetMapping("/{orderId}/photos/{photoId}")
-    public ResponseEntity<byte[]> getPhoto(@PathVariable UUID orderId, @PathVariable UUID photoId) {
-        String contentType = orderService.getPhotoContentType(orderId, photoId);
-        byte[] image = orderService.getPhoto(orderId, photoId);
+    public ResponseEntity<byte[]> getPhoto(
+            @PathVariable UUID orderId,
+            @PathVariable UUID photoId,
+            Authentication authentication
+    ) {
+        boolean clearer = isClearer(authentication);
+        String contentType = orderService.getPhotoContentType(orderId, photoId, authentication.getName(), clearer);
+        byte[] image = orderService.getPhoto(orderId, photoId, authentication.getName(), clearer);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(contentType))
                 .cacheControl(CacheControl.noCache())
                 .header("X-Content-Type-Options", "nosniff")
                 .body(image);
+    }
+
+    private boolean isClearer(Authentication authentication) {
+        return authentication.getAuthorities().stream()
+                .anyMatch(authority -> authority.getAuthority().equals("ROLE_CLEARER"));
     }
 }

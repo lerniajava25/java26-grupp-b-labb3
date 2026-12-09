@@ -28,6 +28,7 @@
             background: #fff;
             border-bottom: 1px solid #dfe8e4;
         }
+        .topbar-actions { display: flex; align-items: center; gap: 1.25rem; margin-left: auto; }
         .brand { display: flex; align-items: center; gap: .75rem; }
         .brand-mark {
             display: grid;
@@ -42,6 +43,8 @@
         .brand h1 { margin: 0; font-size: 1.2rem; letter-spacing: -.03em; }
         .brand p { margin: .15rem 0 0; color: #61736e; font-size: .82rem; }
         .nav { display: flex; gap: .5rem; }
+        .account-controls { display: flex; align-items: center; gap: .45rem; color: #71817b; font-size: .76rem; }
+        .account-status { max-width: 13rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .nav button, .secondary-button {
             border: 1px solid #d7e2dd;
             border-radius: .7rem;
@@ -74,6 +77,7 @@
         .field { display: grid; gap: .35rem; }
         label { color: #35534b; font-size: .83rem; font-weight: 700; }
         .address-search-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; }
+        .address-search-row + .secondary-button { margin-top: .45rem; }
         input, textarea {
             width: 100%;
             border: 1px solid #cfdbd6;
@@ -107,6 +111,15 @@
         }
         .primary-button:hover { background: #105b4c; }
         .primary-button:disabled { cursor: wait; opacity: .65; }
+        .account-controls button { border: 0; border-radius: .5rem; padding: .35rem .5rem; background: transparent; color: #536960; font-size: .76rem; font-weight: 650; }
+        .account-controls button:hover { background: #f0f5f2; }
+        .sign-in-wrap { width: min(720px, calc(100% - 2rem)); margin: 1.5rem auto 2.5rem; }
+        .sign-in-card { display: grid; grid-template-columns: minmax(0, .9fr) minmax(250px, 1fr); align-items: center; gap: 2rem; padding: clamp(1.25rem, 3vw, 2rem); }
+        .sign-in-copy h2 { margin: .35rem 0 .5rem; font-size: clamp(1.35rem, 3vw, 1.8rem); letter-spacing: -.04em; }
+        .sign-in-copy p { margin: 0; color: #65756f; font-size: .9rem; line-height: 1.55; }
+        .eyebrow { color: #27816c; font-size: .75rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+        .sign-in-form { gap: .7rem; }
+        .sign-in-form .primary-button { margin-top: .2rem; }
         .feedback { min-height: 1.2rem; margin: .2rem 0 0; color: #176f5d; font-size: .87rem; }
         .feedback.error { color: #a33b2f; }
         .photo-previews { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: .6rem; }
@@ -135,6 +148,9 @@
         }
         .map-tools button.active { border-color: #176f5d; background: #eaf5f1; }
         .map-tools button:disabled { cursor: not-allowed; opacity: .55; }
+        #drawArea.active { border-color: #ad4b20; background: #fff0e8; color: #8a3715; }
+        #finishArea:not(:disabled) { border-color: #176f5d; background: #176f5d; color: white; }
+        #boundaryHint.drawing { color: #8a3715; font-weight: 700; }
         #map { width: 100%; height: min(72vh, 760px); min-height: 460px; background: #e8efeb; }
         .vertex-handle {
             width: 16px;
@@ -144,7 +160,9 @@
             background: #176f5d;
             box-shadow: 0 1px 5px rgb(0 0 0 / 45%);
         }
-        .job-list { display: grid; gap: .55rem; margin: .9rem 0 1.1rem; }
+        .job-list { display: grid; gap: .75rem; margin: .9rem 0 1.1rem; }
+        .job-entry { display: grid; gap: 0; }
+        .job-entry.selected { border-radius: .75rem; box-shadow: 0 0 0 2px #d8efe7; }
         .job-card {
             width: 100%;
             padding: .85rem;
@@ -154,11 +172,22 @@
             color: inherit;
             text-align: left;
         }
-        .job-card.selected { border-color: #26836d; box-shadow: 0 0 0 2px #d8efe7; }
+        .job-entry.selected .job-card {
+            border-color: #26836d;
+            border-radius: .75rem .75rem 0 0;
+            border-bottom: 0;
+        }
+        .job-entry.selected .order-details {
+            border: 1px solid #26836d;
+            border-top: 1px solid #dce6e1;
+            border-radius: 0 0 .75rem .75rem;
+            padding: .85rem;
+            background: #fff;
+        }
         .job-card strong { display: block; margin-bottom: .28rem; }
         .job-card span { display: block; color: #65756f; font-size: .8rem; line-height: 1.4; }
         .empty-state { padding: 1rem; border: 1px dashed #cbd9d3; border-radius: .75rem; color: #687a73; font-size: .88rem; line-height: 1.5; }
-        .order-details { border-top: 1px solid #e2eae6; padding-top: 1rem; }
+        .order-details { margin: 0; border-top: 1px solid #e2eae6; padding-top: 1rem; }
         .order-details h4 { margin: 0 0 .7rem; font-size: 1rem; }
         .detail-line { margin: .4rem 0; color: #536960; font-size: .86rem; overflow-wrap: anywhere; }
         .photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); gap: .5rem; margin: .75rem 0 1rem; }
@@ -179,10 +208,14 @@
             .workspace { grid-template-columns: 1fr; }
             #map { height: 55vh; min-height: 360px; }
         }
+        @media (max-width: 700px) {
+            .sign-in-card { grid-template-columns: 1fr; gap: 1.1rem; }
+        }
         @media (max-width: 560px) {
             .topbar { align-items: flex-start; flex-direction: column; }
-            .nav { width: 100%; }
+            .topbar-actions { width: 100%; margin-left: 0; justify-content: space-between; gap: .6rem; }
             .nav button { flex: 1; }
+            .account-controls { flex-shrink: 0; }
             .map-heading { align-items: flex-start; flex-direction: column; gap: .3rem; }
         }
     </style>
@@ -196,16 +229,44 @@
             <p>Local snow-clearing, clearly marked</p>
         </div>
     </div>
-    <nav class="nav" aria-label="Main navigation">
-        <button id="newOrderTab" class="active" type="button">Request clearing</button>
-        <button id="jobsTab" type="button">Find a job</button>
-    </nav>
+    <div class="topbar-actions">
+        <nav id="workflowNav" class="nav" aria-label="Main navigation" hidden>
+            <button id="newOrderTab" class="active" type="button">Request clearing</button>
+            <button id="jobsTab" type="button">Find a job</button>
+        </nav>
+        <div class="account-controls">
+            <span id="accountStatus" class="account-status">Checking sign-in…</span>
+            <button id="logoutButton" type="button" hidden>Sign out</button>
+        </div>
+    </div>
 </header>
 <section class="intro">
     <h2>Make winter work easier.</h2>
     <p>Mark exactly where snow needs to go, then share a few photos for context.</p>
 </section>
-<main class="workspace">
+<section id="signInPanel" class="sign-in-wrap" hidden>
+    <div class="card sign-in-card">
+        <div class="sign-in-copy">
+            <span class="eyebrow">Welcome to SnowClear</span>
+            <h2>Sign in to get started</h2>
+            <p>Request snow clearing or find local jobs with one account. Use the demo account provided for this prototype; new accounts are not available yet.</p>
+        </div>
+        <form id="signInForm" class="sign-in-form" action="/login" method="post">
+            <div class="field">
+                <label for="loginUsername">Username</label>
+                <input id="loginUsername" name="username" autocomplete="username" required>
+            </div>
+            <div class="field">
+                <label for="loginPassword">Password</label>
+                <input id="loginPassword" name="password" type="password" autocomplete="current-password" required>
+            </div>
+            <input id="loginCsrfToken" type="hidden" name="_csrf">
+            <button class="primary-button" type="submit">Sign in</button>
+            <p id="loginFeedback" class="feedback" role="status" aria-live="polite"></p>
+        </form>
+    </div>
+</section>
+<main id="workspace" class="workspace" hidden>
     <section class="card panel" aria-label="Order and job panel">
         <div id="createPanel">
             <h3>Request snow clearing</h3>
@@ -226,6 +287,7 @@
                                placeholder="Street address and city" aria-controls="addressResults" required>
                         <button id="searchAddress" class="secondary-button" type="button">Search</button>
                     </div>
+                    <button id="useMyLocation" class="secondary-button" type="button">Use my location</button>
                     <div id="addressResults" class="address-results" role="group" aria-label="Address search results" hidden></div>
                     <p id="addressFeedback" class="hint" role="status" aria-live="polite">
                         Search for and select a matching address before posting your request.
@@ -250,8 +312,8 @@
             </form>
         </div>
         <div id="jobsPanel" hidden>
-            <h3>Available jobs</h3>
-            <p class="panel-intro">Choose an open request to see its marked boundary and photos. The first clearer to claim it gets the job.</p>
+            <h3 id="jobsHeading">Available jobs</h3>
+            <p id="jobsIntro" class="panel-intro">Choose an open request to see its marked boundary and photos. The first clearer to claim it gets the job.</p>
             <button id="refreshJobs" class="secondary-button" type="button">Refresh jobs</button>
             <div id="jobList" class="job-list" aria-live="polite"></div>
             <div id="jobDetail" class="order-details" hidden></div>
@@ -288,6 +350,13 @@
 <script>
     const createPanel = document.getElementById('createPanel');
     const jobsPanel = document.getElementById('jobsPanel');
+    const workspace = document.getElementById('workspace');
+    const signInPanel = document.getElementById('signInPanel');
+    const workflowNav = document.getElementById('workflowNav');
+    const accountStatus = document.getElementById('accountStatus');
+    const logoutButton = document.getElementById('logoutButton');
+    const loginCsrfToken = document.getElementById('loginCsrfToken');
+    const loginFeedback = document.getElementById('loginFeedback');
     const createFeedback = document.getElementById('createFeedback');
     const jobsFeedback = document.getElementById('jobsFeedback');
     const jobList = document.getElementById('jobList');
@@ -297,6 +366,7 @@
     const addressResults = document.getElementById('addressResults');
     const addressFeedback = document.getElementById('addressFeedback');
     const searchAddressButton = document.getElementById('searchAddress');
+    const useMyLocationButton = document.getElementById('useMyLocation');
     const mapHint = document.getElementById('mapHint');
     const drawTools = document.getElementById('drawTools');
     const drawAreaButton = document.getElementById('drawArea');
@@ -306,6 +376,7 @@
     let boundary = [];
     let drawingPoints = [];
     let selectedOrderBoundary = [];
+    let locationAccuracyMeters = null;
     let selectedOrderId = null;
     let openOrders = [];
     let verifiedAddress = null;
@@ -316,12 +387,16 @@
     let drawingMode = false;
     let editingMode = false;
     let mapAvailable = false;
+    let csrfToken = null;
+    let csrfHeaderName = 'X-CSRF-TOKEN';
+    let currentRole = null;
 
     function setDrawingMode(active) {
         drawingMode = active;
         if (!map || !mapAvailable) return;
         if (active) map.doubleClickZoom.disable();
         else map.doubleClickZoom.enable();
+        map.getCanvas().style.cursor = active ? 'crosshair' : '';
     }
 
     function initializeMap() {
@@ -361,7 +436,65 @@
                 id: 'snowclear-area-outline',
                 type: 'line',
                 source: 'snowclear-areas',
-                paint: { 'line-color': '#176f5d', 'line-width': 3 }
+                paint: { 'line-color': '#145648', 'line-width': 4 }
+            });
+            map.addSource('snowclear-location-accuracy', {
+                type: 'geojson',
+                data: { type: 'FeatureCollection', features: [] }
+            });
+            map.addLayer({
+                id: 'snowclear-location-accuracy-fill',
+                type: 'fill',
+                source: 'snowclear-location-accuracy',
+                paint: { 'fill-color': '#2878c8', 'fill-opacity': 0.14 }
+            });
+            map.addLayer({
+                id: 'snowclear-location-accuracy-outline',
+                type: 'line',
+                source: 'snowclear-location-accuracy',
+                paint: { 'line-color': '#2878c8', 'line-width': 2, 'line-dasharray': [2, 2] }
+            });
+            map.addSource('snowclear-draft', {
+                type: 'geojson',
+                data: { type: 'FeatureCollection', features: [] }
+            });
+            map.addLayer({
+                id: 'snowclear-draft-fill',
+                type: 'fill',
+                source: 'snowclear-draft',
+                paint: { 'fill-color': '#ff7a32', 'fill-opacity': 0.2 },
+                filter: ['==', ['geometry-type'], 'Polygon']
+            });
+            map.addLayer({
+                id: 'snowclear-draft-line-halo',
+                type: 'line',
+                source: 'snowclear-draft',
+                paint: { 'line-color': '#ffffff', 'line-width': 9, 'line-opacity': 0.95 }
+            });
+            map.addLayer({
+                id: 'snowclear-draft-line',
+                type: 'line',
+                source: 'snowclear-draft',
+                paint: { 'line-color': '#e95c1b', 'line-width': 5 }
+            });
+            map.addLayer({
+                id: 'snowclear-draft-points-halo',
+                type: 'circle',
+                source: 'snowclear-draft',
+                paint: { 'circle-radius': 9, 'circle-color': '#ffffff', 'circle-opacity': 0.98 },
+                filter: ['==', ['geometry-type'], 'Point']
+            });
+            map.addLayer({
+                id: 'snowclear-draft-points',
+                type: 'circle',
+                source: 'snowclear-draft',
+                paint: {
+                    'circle-radius': 6,
+                    'circle-color': '#e95c1b',
+                    'circle-stroke-width': 2,
+                    'circle-stroke-color': '#ffffff'
+                },
+                filter: ['==', ['geometry-type'], 'Point']
             });
             map.on('click', event => addDrawingPoint(event.lngLat.lat, event.lngLat.lng));
             renderAllMapOverlays();
@@ -385,25 +518,156 @@
         };
     }
 
+    function checkBoundaryForWater(points) {
+        if (!map.getSource('openmaptiles') || !map.isSourceLoaded('openmaptiles')) {
+            return { checked: false, intersectsWater: false };
+        }
+        const waterLayerIds = map.getStyle().layers
+            .filter(layer => (layer.type === 'fill'
+                    && layer['source-layer'] === 'water'
+                    || layer.type === 'line'
+                    && layer['source-layer'] === 'waterway')
+                && !layer.id.includes('tunnel'))
+            .map(layer => layer.id);
+        if (waterLayerIds.length === 0) return { checked: false, intersectsWater: false };
+
+        const polygon = points.slice(0, -1).map(point => map.project([point.lng, point.lat]));
+        const xs = polygon.map(point => point.x);
+        const ys = polygon.map(point => point.y);
+        const minX = Math.min(...xs);
+        const maxX = Math.max(...xs);
+        const minY = Math.min(...ys);
+        const maxY = Math.max(...ys);
+        const canvas = map.getCanvas();
+        if (minX < 0 || minY < 0 || maxX > canvas.clientWidth || maxY > canvas.clientHeight) {
+            return { checked: false, intersectsWater: false };
+        }
+
+        const pointInRing = (point, ring) => {
+            let inside = false;
+            for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+                const a = ring[i];
+                const b = ring[j];
+                if ((a.y > point.y) !== (b.y > point.y)
+                        && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) {
+                    inside = !inside;
+                }
+            }
+            return inside;
+        };
+        const pointInPolygon = (point, rings) => rings.length > 0
+            && pointInRing(point, rings[0])
+            && !rings.slice(1).some(ring => pointInRing(point, ring));
+        const distanceToSegmentSquared = (point, start, end) => {
+            const dx = end.x - start.x;
+            const dy = end.y - start.y;
+            const lengthSquared = dx * dx + dy * dy;
+            const projection = lengthSquared === 0
+                ? 0
+                : Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));
+            const nearestX = start.x + projection * dx;
+            const nearestY = start.y + projection * dy;
+            return (point.x - nearestX) ** 2 + (point.y - nearestY) ** 2;
+        };
+        const toScreen = coordinates => coordinates.map(([lng, lat]) => map.project([lng, lat]));
+        const waterFeatures = [
+            ...map.querySourceFeatures('openmaptiles', { sourceLayer: 'water' }),
+            ...map.querySourceFeatures('openmaptiles', { sourceLayer: 'waterway' })
+                .filter(feature => feature.properties?.brunnel !== 'tunnel'),
+            ...map.queryRenderedFeatures(
+                [[minX, minY], [maxX, maxY]],
+                { layers: waterLayerIds }
+            )
+        ];
+        const waterGeometries = waterFeatures.flatMap(feature => {
+            const geometry = feature.geometry;
+            if (!geometry) return [];
+            if (geometry.type === 'Polygon') {
+                return [{ type: 'polygon', rings: geometry.coordinates.map(toScreen) }];
+            }
+            if (geometry.type === 'MultiPolygon') {
+                return geometry.coordinates.map(rings => ({ type: 'polygon', rings: rings.map(toScreen) }));
+            }
+            if (geometry.type === 'LineString') {
+                return [{ type: 'line', line: toScreen(geometry.coordinates) }];
+            }
+            if (geometry.type === 'MultiLineString') {
+                return geometry.coordinates.map(line => ({ type: 'line', line: toScreen(line) }));
+            }
+            return [];
+        });
+        const isWaterAt = point => waterGeometries.some(geometry => {
+            if (geometry.type === 'polygon') return pointInPolygon(point, geometry.rings);
+            for (let i = 0; i < geometry.line.length - 1; i++) {
+                if (distanceToSegmentSquared(point, geometry.line[i], geometry.line[i + 1]) <= 9) return true;
+            }
+            return false;
+        });
+
+        const step = Math.max(1, Math.sqrt((maxX - minX) * (maxY - minY) / 12000));
+        let areaSamples = 0;
+        let waterSamples = 0;
+        for (let y = minY + step / 2; y < maxY; y += step) {
+            for (let x = minX + step / 2; x < maxX; x += step) {
+                const sample = { x, y };
+                if (pointInRing(sample, polygon)) {
+                    areaSamples++;
+                    if (isWaterAt(sample)) waterSamples++;
+                }
+            }
+        }
+        if (areaSamples === 0) return { checked: false, intersectsWater: false };
+        const waterCoverage = waterSamples / areaSamples;
+        return { checked: true, intersectsWater: waterCoverage > 0.05 };
+    }
+
     function renderAllMapOverlays() {
         if (!map) return;
         const source = map.getSource('snowclear-areas');
-        if (!source) return;
+        const draftSource = map.getSource('snowclear-draft');
+        const accuracySource = map.getSource('snowclear-location-accuracy');
+        if (!source || !draftSource || !accuracySource) return;
         const features = [];
         const orderPolygon = boundaryFeature(selectedOrderBoundary);
         const requestPolygon = boundaryFeature(boundary);
         if (orderPolygon) features.push(orderPolygon);
         if (requestPolygon) features.push(requestPolygon);
-        if (drawingPoints.length > 1) {
-            const points = drawingPoints.map(point => [point.lng, point.lat]);
-            if (drawingPoints.length >= 3) points.push(points[0]);
-            features.push({
+        source.setData({ type: 'FeatureCollection', features });
+        const accuracyCircle = locationAccuracyMeters && verifiedAddress
+            ? makeAccuracyCircle(verifiedAddress, locationAccuracyMeters)
+            : null;
+        accuracySource.setData({
+            type: 'FeatureCollection',
+            features: accuracyCircle ? [accuracyCircle] : []
+        });
+
+        const draftFeatures = [];
+        const visiblePoints = drawingPoints.slice();
+        if (visiblePoints.length > 1) {
+            draftFeatures.push({
                 type: 'Feature',
                 properties: {},
-                geometry: { type: 'LineString', coordinates: points }
+                geometry: {
+                    type: 'LineString',
+                    coordinates: visiblePoints.map(point => [point.lng, point.lat])
+                }
             });
         }
-        source.setData({ type: 'FeatureCollection', features });
+        if (visiblePoints.length >= 3) {
+            const ring = visiblePoints.map(point => [point.lng, point.lat]);
+            ring.push(ring[0]);
+            draftFeatures.push({
+                type: 'Feature',
+                properties: {},
+                geometry: { type: 'Polygon', coordinates: [ring] }
+            });
+        }
+        drawingPoints.forEach(point => draftFeatures.push({
+            type: 'Feature',
+            properties: {},
+            geometry: { type: 'Point', coordinates: [point.lng, point.lat] }
+        }));
+        draftSource.setData({ type: 'FeatureCollection', features: draftFeatures });
     }
 
     function setAddressMarker(point) {
@@ -424,6 +688,52 @@
             .addTo(map);
     }
 
+    function makeAccuracyCircle(point, radiusMeters) {
+        const earthRadiusMeters = 6371008.8;
+        const angularDistance = radiusMeters / earthRadiusMeters;
+        const latitude = point.lat * Math.PI / 180;
+        const longitude = point.lng * Math.PI / 180;
+        const coordinates = [];
+        for (let bearing = 0; bearing <= 360; bearing += 5) {
+            const bearingRadians = bearing * Math.PI / 180;
+            const circleLatitude = Math.asin(
+                Math.sin(latitude) * Math.cos(angularDistance)
+                + Math.cos(latitude) * Math.sin(angularDistance) * Math.cos(bearingRadians)
+            );
+            const circleLongitude = longitude + Math.atan2(
+                Math.sin(bearingRadians) * Math.sin(angularDistance) * Math.cos(latitude),
+                Math.cos(angularDistance) - Math.sin(latitude) * Math.sin(circleLatitude)
+            );
+            coordinates.push([
+                circleLongitude * 180 / Math.PI,
+                circleLatitude * 180 / Math.PI
+            ]);
+        }
+        return {
+            type: 'Feature',
+            properties: {},
+            geometry: { type: 'Polygon', coordinates: [coordinates] }
+        };
+    }
+
+    function confirmAddress(address, lat, lng, accuracyMeters = null) {
+        locationAccuracyMeters = Number.isFinite(accuracyMeters) ? accuracyMeters : null;
+        verifiedAddress = { address, lat, lng };
+        addressInput.value = address;
+        addressResults.replaceChildren();
+        addressResults.hidden = true;
+        boundary = [];
+        drawingPoints = [];
+        setDrawingMode(false);
+        editingMode = false;
+        drawAreaButton.classList.remove('active');
+        clearVertexMarkers();
+        renderAllMapOverlays();
+        updateBoundaryHint();
+        setAddressMarker(verifiedAddress);
+        if (map) map.flyTo({ center: [lng, lat], zoom: 17 });
+    }
+
     function clearAddressMarker() {
         if (addressMarker) addressMarker.remove();
         addressMarker = null;
@@ -436,12 +746,13 @@
 
     function updateBoundaryHint() {
         drawAreaButton.disabled = !verifiedAddress || !mapAvailable;
+        boundaryHint.classList.toggle('drawing', drawingMode);
         boundaryHint.textContent = !verifiedAddress
             ? 'Search for and select an address before drawing the clearing area.'
             : boundary.length >= 4
-            ? `${boundary.length - 1} corners selected.`
+                ? `${boundary.length - 1} corners selected.`
             : drawingPoints.length > 0
-                ? `${drawingPoints.length} corner${drawingPoints.length === 1 ? '' : 's'} placed. Add at least 3.`
+                ? `${drawingPoints.length} corner${drawingPoints.length === 1 ? '' : 's'} placed. ${drawingPoints.length >= 3 ? 'Select Finish to close the highlighted shape.' : 'Add at least 3 corners.'}`
                 : 'No area drawn yet. Select Draw area, then click the map to add corners.';
         finishAreaButton.disabled = !mapAvailable || drawingPoints.length < 3;
         editAreaButton.disabled = !mapAvailable || boundary.length < 4;
@@ -468,10 +779,12 @@
             const marker = new maplibregl.Marker({ element, draggable: true })
                 .setLngLat([point.lng, point.lat])
                 .addTo(map);
-            marker.on('dragend', () => {
+            const syncBoundary = () => {
                 const position = marker.getLngLat();
                 updateEditedVertex(index, position.lat, position.lng);
-            });
+            };
+            marker.on('drag', syncBoundary);
+            marker.on('dragend', syncBoundary);
             vertexMarkers.push(marker);
         });
     }
@@ -504,6 +817,7 @@
 
     initializeMap();
     updateBoundaryHint();
+    initializeSession();
 
     drawAreaButton.addEventListener('click', () => {
         if (!verifiedAddress) return;
@@ -520,7 +834,17 @@
 
     finishAreaButton.addEventListener('click', () => {
         if (drawingPoints.length < 3) return;
-        boundary = [...drawingPoints, drawingPoints[0]];
+        const proposedBoundary = [...drawingPoints, drawingPoints[0]];
+        const waterCheck = checkBoundaryForWater(proposedBoundary);
+        if (!waterCheck.checked) {
+            mapHint.textContent = 'Map water data is still loading. Wait a moment, then select Finish again.';
+            return;
+        }
+        if (waterCheck.intersectsWater) {
+            mapHint.textContent = 'More than 5% of this area is water. Draw the clearing area on land.';
+            return;
+        }
+        boundary = proposedBoundary;
         drawingPoints = [];
         setDrawingMode(false);
         editingMode = false;
@@ -556,6 +880,7 @@
     addressInput.addEventListener('input', () => {
         addressSearchVersion++;
         verifiedAddress = null;
+        locationAccuracyMeters = null;
         boundary = [];
         drawingPoints = [];
         setDrawingMode(false);
@@ -568,6 +893,7 @@
         addressResults.replaceChildren();
         addressResults.hidden = true;
         clearAddressMarker();
+        useMyLocationButton.disabled = false;
         addressFeedback.textContent = 'Search for and select a matching address before posting your request.';
     });
 
@@ -588,6 +914,7 @@
 
         const searchVersion = ++addressSearchVersion;
         searchAddressButton.disabled = true;
+        useMyLocationButton.disabled = false;
         addressResults.replaceChildren();
         addressResults.hidden = true;
         addressFeedback.textContent = 'Searching addresses…';
@@ -616,18 +943,8 @@
                 const result = makeElement('button', 'address-result', match.display_name);
                 result.type = 'button';
                 result.addEventListener('click', () => {
-                    verifiedAddress = {
-                        address: match.display_name,
-                        lat: latitude,
-                        lng: longitude
-                    };
-                    addressInput.value = verifiedAddress.address;
-                    addressResults.replaceChildren();
-                    addressResults.hidden = true;
+                    confirmAddress(match.display_name, latitude, longitude);
                     addressFeedback.textContent = 'Address confirmed. Draw the clearing area around the marker on the map.';
-                    updateBoundaryHint();
-                    setAddressMarker(verifiedAddress);
-                    if (map) map.flyTo({ center: [verifiedAddress.lng, verifiedAddress.lat], zoom: 17 });
                 });
                 addressResults.append(result);
             }
@@ -644,6 +961,62 @@
         } finally {
             if (searchVersion === addressSearchVersion) searchAddressButton.disabled = false;
         }
+    });
+
+    useMyLocationButton.addEventListener('click', () => {
+        if (!window.isSecureContext) {
+            addressFeedback.textContent = 'Location access requires HTTPS or localhost. Search for your address instead.';
+            return;
+        }
+        if (!navigator.geolocation) {
+            addressFeedback.textContent = 'Location is not supported by this browser. Search for your address instead.';
+            return;
+        }
+
+        const searchVersion = ++addressSearchVersion;
+        useMyLocationButton.disabled = true;
+        searchAddressButton.disabled = true;
+        addressFeedback.textContent = 'Requesting your location… Allow location access in your browser.';
+        navigator.geolocation.getCurrentPosition(async position => {
+            try {
+                const { latitude, longitude, accuracy } = position.coords;
+                const params = new URLSearchParams({
+                    format: 'jsonv2',
+                    addressdetails: '1',
+                    lat: String(latitude),
+                    lon: String(longitude),
+                    zoom: '18'
+                });
+                const response = await fetch(`https://nominatim.openstreetmap.org/reverse?${params}`);
+                if (!response.ok) throw new Error('Address lookup is temporarily unavailable.');
+                const result = await response.json();
+                if (searchVersion !== addressSearchVersion) return;
+                if (!result.display_name || result.display_name.length > 200) {
+                    throw new Error('Could not find a usable address at your location. Search for it instead.');
+                }
+                confirmAddress(result.display_name, latitude, longitude, accuracy);
+                addressFeedback.textContent = `Your location was found (accuracy about ±${Math.round(accuracy)} m). Check the address, then draw the clearing area.`;
+            } catch (error) {
+                if (searchVersion === addressSearchVersion) {
+                    addressFeedback.textContent = error.message || 'Could not find your address. Search for it instead.';
+                }
+            } finally {
+                if (searchVersion === addressSearchVersion) {
+                    useMyLocationButton.disabled = false;
+                    searchAddressButton.disabled = false;
+                }
+            }
+        }, error => {
+            if (searchVersion !== addressSearchVersion) return;
+            const message = error.code === error.PERMISSION_DENIED
+                ? 'Location access was denied. Allow it in your browser settings or search for your address.'
+                : error.code === error.POSITION_UNAVAILABLE
+                    ? 'Your location is unavailable. Try again or search for your address.'
+                    : 'Could not get your location in time. Try again or search for your address.';
+            addressFeedback.textContent = message;
+            useMyLocationButton.disabled = false;
+            searchAddressButton.disabled = false;
+        }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
     });
 
     function setView(showJobs) {
@@ -671,9 +1044,72 @@
     document.getElementById('newOrderTab').addEventListener('click', () => setView(false));
     document.getElementById('jobsTab').addEventListener('click', () => setView(true));
     document.getElementById('refreshJobs').addEventListener('click', loadJobs);
+    logoutButton.addEventListener('click', async () => {
+        logoutButton.disabled = true;
+        try {
+            await requestJson('/logout', { method: 'POST' });
+            window.location.assign('/');
+        } catch (error) {
+            accountStatus.textContent = error.message;
+            logoutButton.disabled = false;
+        }
+    });
 
-    async function requestJson(url, options) {
-        const response = await fetch(url, options);
+    async function initializeSession() {
+        try {
+            const session = await requestJson('/api/session');
+            csrfToken = session.csrfToken;
+            csrfHeaderName = session.csrfHeaderName || csrfHeaderName;
+            if (!session.authenticated) {
+                accountStatus.textContent = 'Not signed in';
+                workflowNav.hidden = true;
+                loginCsrfToken.name = session.csrfParameterName || '_csrf';
+                loginCsrfToken.value = csrfToken || '';
+                signInPanel.hidden = false;
+                if (new URLSearchParams(window.location.search).has('loginError')) {
+                    showFeedback(loginFeedback, 'That username and password did not match. Please try again.', true);
+                }
+                return;
+            }
+
+            currentRole = session.role;
+            accountStatus.textContent = `${session.username} · ${session.role}`;
+            logoutButton.hidden = false;
+            workspace.hidden = false;
+            signInPanel.hidden = true;
+            workflowNav.hidden = false;
+            document.getElementById('newOrderTab').hidden = false;
+            document.getElementById('jobsTab').hidden = false;
+            if (session.role === 'USER') {
+                document.getElementById('jobsHeading').textContent = 'Your requests';
+                document.getElementById('jobsIntro').textContent = 'Review requests you created, including ones that have already been claimed.';
+                document.getElementById('refreshJobs').textContent = 'Refresh requests';
+            } else if (session.role === 'CLEARER') {
+                document.getElementById('jobsHeading').textContent = 'Available jobs';
+                document.getElementById('jobsIntro').textContent = 'Choose an open request to see its marked boundary and photos. The first clearer to claim it gets the job.';
+                document.getElementById('refreshJobs').textContent = 'Refresh jobs';
+            } else {
+                workspace.hidden = true;
+                signInPanel.hidden = false;
+                workflowNav.hidden = true;
+                return;
+            }
+            setView(session.role === 'CLEARER');
+        } catch (error) {
+            accountStatus.textContent = 'Sign-in status unavailable';
+            signInPanel.hidden = false;
+        }
+    }
+
+    async function requestJson(url, options = {}) {
+        const requestOptions = { ...options };
+        const headers = new Headers(options.headers || {});
+        const method = (options.method || 'GET').toUpperCase();
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && csrfToken) {
+            headers.set(csrfHeaderName, csrfToken);
+        }
+        requestOptions.headers = headers;
+        const response = await fetch(url, requestOptions);
         let body = {};
         try { body = await response.json(); } catch (_) { /* A non-JSON error still gets a useful fallback. */ }
         if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
@@ -806,6 +1242,15 @@
             showFeedback(createFeedback, 'Draw a closed area with at least three corners on the map.', true);
             return;
         }
+        const waterCheck = checkBoundaryForWater(boundary);
+        if (!waterCheck.checked) {
+            showFeedback(createFeedback, 'Map water data is still loading. Wait a moment and try posting again.', true);
+            return;
+        }
+        if (waterCheck.intersectsWater) {
+            showFeedback(createFeedback, 'More than 5% of the clearing area is water. Edit the corners to include less water.', true);
+            return;
+        }
         const files = selectedPhotos.map(photo => photo.file);
         if (files.some(file => file.size === 0)) {
             showFeedback(createFeedback, 'Choose images that are not empty.', true);
@@ -842,6 +1287,7 @@
             orderForm.reset();
             clearSelectedPhotos();
             verifiedAddress = null;
+            locationAccuracyMeters = null;
             addressResults.replaceChildren();
             addressResults.hidden = true;
             clearAddressMarker();
@@ -871,25 +1317,33 @@
     });
 
     async function loadJobs() {
-        showFeedback(jobsFeedback, 'Loading open requests…');
+        const viewingOwnRequests = currentRole === 'USER';
+        showFeedback(jobsFeedback, viewingOwnRequests ? 'Loading your requests…' : 'Loading open requests…');
         try {
             openOrders = await requestJson('/api/orders');
             jobList.replaceChildren();
             if (openOrders.length === 0) {
-                jobList.append(makeElement('div', 'empty-state', 'No open requests at the moment. Refresh later to check for new work.'));
+                jobList.append(makeElement('div', 'empty-state', viewingOwnRequests
+                    ? 'You have not posted any requests yet.'
+                    : 'No open requests at the moment. Refresh later to check for new work.'));
                 jobDetail.hidden = true;
+                jobList.after(jobDetail);
                 clearSelectedOrder();
             } else {
                 for (const order of openOrders) {
+                    const entry = makeElement('div', 'job-entry');
+                    if (order.id === selectedOrderId) entry.classList.add('selected');
                     const button = document.createElement('button');
                     button.type = 'button';
                     button.className = `job-card${order.id === selectedOrderId ? ' selected' : ''}`;
-                    button.setAttribute('aria-label', `View job at ${order.address}`);
+                    button.setAttribute('aria-label', `View ${viewingOwnRequests ? 'request' : 'job'} at ${order.address}`);
                     button.append(makeElement('strong', '', order.address));
-                    button.append(makeElement('span', '', `${order.photoCount} photo${order.photoCount === 1 ? '' : 's'} · ${formatDate(order.createdAt)}`));
+                    const status = viewingOwnRequests ? `${order.status.toLowerCase()} · ` : '';
+                    button.append(makeElement('span', '', `${status}${order.photoCount} photo${order.photoCount === 1 ? '' : 's'} · ${formatDate(order.createdAt)}`));
                     button.append(makeElement('span', '', order.notes || 'No extra instructions provided.'));
                     button.addEventListener('click', () => selectOrder(order.id));
-                    jobList.append(button);
+                    entry.append(button);
+                    jobList.append(entry);
                 }
                 showFeedback(jobsFeedback, '');
                 if (selectedOrderId && openOrders.some(order => order.id === selectedOrderId)) {
@@ -897,6 +1351,7 @@
                 } else {
                     selectedOrderId = null;
                     jobDetail.hidden = true;
+                    jobList.after(jobDetail);
                     clearSelectedOrder();
                 }
             }
@@ -908,18 +1363,26 @@
 
     async function selectOrder(orderId) {
         selectedOrderId = orderId;
-        document.querySelectorAll('.job-card').forEach(button => button.classList.remove('selected'));
-        const selectedAddress = openOrders.find(order => order.id === orderId)?.address;
+        document.querySelectorAll('.job-entry').forEach(entry => entry.classList.remove('selected'));
         const selectedButton = Array.from(document.querySelectorAll('.job-card'))
-            .find(button => button.querySelector('strong')?.textContent === selectedAddress);
-        if (selectedButton) selectedButton.classList.add('selected');
-        showFeedback(jobsFeedback, 'Loading job details…');
+            .find(button => button.dataset.orderId === orderId);
+        if (selectedButton) {
+            const selectedEntry = selectedButton.closest('.job-entry');
+            selectedEntry.classList.add('selected');
+            selectedEntry.append(jobDetail);
+        }
+        jobDetail.replaceChildren(makeElement('p', 'detail-line', 'Loading job details…'));
+        jobDetail.hidden = false;
+        showFeedback(jobsFeedback, '');
         try {
             const order = await requestJson(`/api/orders/${orderId}`);
+            if (selectedOrderId !== orderId) return;
             renderOrderDetails(order);
-            showFeedback(jobsFeedback, '');
         } catch (error) {
-            showFeedback(jobsFeedback, error.message, true);
+            if (selectedOrderId === orderId) {
+                jobDetail.replaceChildren(makeElement('p', 'detail-line', error.message));
+                showFeedback(jobsFeedback, error.message, true);
+            }
         }
     }
 
@@ -975,6 +1438,10 @@
     });
 
     function renderOrderDetails(order) {
+        const selectedButton = Array.from(document.querySelectorAll('.job-card'))
+            .find(button => button.dataset.orderId === order.id);
+        if (selectedButton) selectedButton.closest('.job-entry').append(jobDetail);
+        else jobList.after(jobDetail);
         jobDetail.replaceChildren();
         jobDetail.hidden = false;
         jobDetail.append(makeElement('h4', '', 'Request details'));
@@ -997,7 +1464,7 @@
             photos.append(photoButton);
         }
         if (order.photos.length > 0) jobDetail.append(photos);
-        if (order.status === 'OPEN') {
+        if (currentRole === 'CLEARER' && order.status === 'OPEN') {
             const claimForm = document.createElement('form');
             claimForm.className = 'claim-form';
             claimForm.append(makeElement('h4', '', 'Claim this job'));
@@ -1032,7 +1499,7 @@
                 }
             });
             jobDetail.append(claimForm);
-        } else {
+        } else if (order.status === 'CLAIMED') {
             jobDetail.append(makeElement('p', 'detail-line', `Claimed by ${order.clearerName} · ${order.clearerContact}`));
         }
 

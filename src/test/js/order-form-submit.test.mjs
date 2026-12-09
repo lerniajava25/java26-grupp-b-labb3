@@ -25,7 +25,7 @@ const loadJobsCode = html.slice(loadJobsStart, loadJobsEnd);
 function createHarness(requestError = null, files = [], enabled = false) {
     let currentTarget;
     let resetCount = 0;
-    let clearLayersCount = 0;
+    let renderAllMapOverlaysCount = 0;
     let preventedDefault = false;
     const form = {
         reportValidity() { return true; },
@@ -53,11 +53,6 @@ function createHarness(requestError = null, files = [], enabled = false) {
     };
     const boundaryHint = { textContent: '' };
     const boundary = [{ lat: 1, lng: 1 }, { lat: 1, lng: 2 }, { lat: 2, lng: 2 }, { lat: 1, lng: 1 }];
-    const drawingLayer = {
-        clearLayers() {
-            clearLayersCount++;
-        }
-    };
     let formDataForm = null;
     let submittedData;
 
@@ -80,6 +75,8 @@ function createHarness(requestError = null, files = [], enabled = false) {
         clearSelectedPhotos() { context.selectedPhotos.length = 0; },
         boundary,
         boundaryHint,
+        clearAddressMarker() {},
+        clearVertexMarkers() {},
         createFeedback,
         validateCustomerName() {},
         validateCustomerContact() {},
@@ -109,7 +106,7 @@ function createHarness(requestError = null, files = [], enabled = false) {
                 throw new Error(`Unexpected element id: ${id}`);
             }
         },
-        drawingLayer,
+        editingMode: false,
         loadJobs: async () => {},
         requestJson: async url => {
             if (url === '/api/orders/config') return { imageAnalysisEnabled: enabled };
@@ -117,10 +114,16 @@ function createHarness(requestError = null, files = [], enabled = false) {
             if (requestError) throw requestError;
             return { id: 'order-1' };
         },
+        selectedOrderId: null,
+        setDrawingMode() {},
         showFeedback(element, message, isError = false) {
             element.textContent = message;
             element.classList.toggle('error', isError);
-        }
+        },
+        updateBoundaryHint() {
+            boundaryHint.textContent = 'No area drawn yet. Use the polygon tool on the map.';
+        },
+        verifiedAddress: { address: '42 Snow Street' }
     };
     const handler = vm.runInNewContext(`(async event => {${handlerBody}\n})`, context);
     const event = {
@@ -137,7 +140,7 @@ function createHarness(requestError = null, files = [], enabled = false) {
         event,
         form,
         handler,
-        get clearLayersCount() { return clearLayersCount; },
+        get renderAllMapOverlaysCount() { return renderAllMapOverlaysCount; },
         get formDataForm() { return formDataForm; },
         get submittedData() { return submittedData; },
         get preventedDefault() { return preventedDefault; },
@@ -252,7 +255,7 @@ test('failed order submission preserves the form and reports the error', async (
     await handler(harness.event);
 
     assert.equal(harness.resetCount, 0);
-    assert.equal(harness.clearLayersCount, 0);
+    assert.equal(harness.renderAllMapOverlaysCount, 0);
     assert.equal(harness.context.boundary.length, 4);
     assert.equal(harness.createFeedback.textContent, failure.message);
     assert.equal(harness.createFeedback.classes.has('error'), true);

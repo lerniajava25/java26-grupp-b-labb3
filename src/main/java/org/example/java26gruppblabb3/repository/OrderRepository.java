@@ -20,6 +20,7 @@ public class OrderRepository {
 
     public void insertOrder(
             UUID id,
+            String createdBy,
             String customerName,
             String customerContact,
             String address,
@@ -28,11 +29,11 @@ public class OrderRepository {
             LocalDateTime createdAt
     ) {
         jdbcTemplate.update("""
-                        INSERT INTO snow_order (id, customer_name, customer_contact, address, notes, boundary_json,
-                                                status, created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, 'OPEN', ?)
+                        INSERT INTO snow_order (id, created_by, customer_name, customer_contact, address, notes,
+                                                boundary_json, status, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 'OPEN', ?)
                         """,
-                id.toString(), customerName, customerContact, address, notes, boundaryJson, createdAt);
+                id.toString(), createdBy, customerName, customerContact, address, notes, boundaryJson, createdAt);
     }
 
     public void insertPhoto(UUID id, UUID orderId, String objectKey, String fileName, String contentType) {
@@ -61,10 +62,28 @@ public class OrderRepository {
                 ));
     }
 
+    public List<OrderSummary> findOrdersCreatedBy(String username) {
+        return jdbcTemplate.query("""
+                        SELECT o.id, o.address, o.notes, o.status, o.created_at,
+                               (SELECT COUNT(*) FROM snow_order_photo p WHERE p.order_id = o.id) AS photo_count
+                        FROM snow_order o
+                        WHERE o.created_by = ?
+                        ORDER BY o.created_at DESC
+                        """,
+                (resultSet, rowNumber) -> new OrderSummary(
+                        UUID.fromString(resultSet.getString("id")),
+                        resultSet.getString("address"),
+                        resultSet.getString("notes"),
+                        resultSet.getString("status"),
+                        resultSet.getTimestamp("created_at").toLocalDateTime(),
+                        resultSet.getInt("photo_count")
+                ), username);
+    }
+
     public Optional<OrderRow> findOrder(UUID id) {
         return jdbcTemplate.query("""
                         SELECT id, customer_name, customer_contact, address, notes, boundary_json, status,
-                               clearer_name, clearer_contact, created_at
+                               clearer_name, clearer_contact, created_by, created_at
                         FROM snow_order WHERE id = ?
                         """,
                 (resultSet, rowNumber) -> new OrderRow(
@@ -77,6 +96,7 @@ public class OrderRepository {
                         resultSet.getString("status"),
                         resultSet.getString("clearer_name"),
                         resultSet.getString("clearer_contact"),
+                        resultSet.getString("created_by"),
                         resultSet.getTimestamp("created_at").toLocalDateTime()
                 ), id.toString()).stream().findFirst();
     }
