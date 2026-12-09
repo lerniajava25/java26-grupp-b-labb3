@@ -1,4 +1,6 @@
-package org.example.java26gruppblabb3;
+package org.example.java26gruppblabb3.repository;
+
+import org.example.java26gruppblabb3.dto.OrderSummary;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;

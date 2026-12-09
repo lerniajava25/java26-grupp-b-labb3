@@ -1,4 +1,4 @@
-package org.example.java26gruppblabb3;
+package org.example.java26gruppblabb3.dto;
 
 import java.util.UUID;
 

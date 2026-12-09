@@ -1,4 +1,4 @@
-package org.example.java26gruppblabb3;
+package org.example.java26gruppblabb3.storage;
 
 public interface PhotoStorage {
     void put(String key, String contentType, byte[] bytes);

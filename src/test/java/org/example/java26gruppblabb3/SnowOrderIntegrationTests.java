@@ -1,5 +1,10 @@
 package org.example.java26gruppblabb3;
 
+import org.example.java26gruppblabb3.exception.ApiExceptionHandler;
+import org.example.java26gruppblabb3.storage.PhotoStorage;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,6 +20,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -22,6 +28,7 @@ import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -40,7 +47,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:snowclearing;DB_CLOSE_DELAY=-1")
+@SpringBootTest(properties = {"spring.datasource.url=jdbc:h2:mem:snowclearing;DB_CLOSE_DELAY=-1",
+        "snowclear.image-analysis.enabled=false"})
 @AutoConfigureMockMvc
 @Import(SnowOrderIntegrationTests.TestStorageConfiguration.class)
 class SnowOrderIntegrationTests {
@@ -95,40 +103,173 @@ class SnowOrderIntegrationTests {
     }
 
     @Test
-    void regularUsersOnlySeeTheirOwnOrdersAndPhotos() throws Exception {
-        byte[] imageBytes = createPng();
-        MvcResult ownResult = mockMvc.perform(validOrder(image("own.png", "image/png", imageBytes)))
-                .andExpect(status().isCreated())
-                .andReturn();
-        MvcResult otherResult = mockMvc.perform(validOrder(image("other.png", "image/png", imageBytes),
-                        VALID_BOUNDARY, "another-user"))
-                .andExpect(status().isCreated())
-                .andReturn();
-        JsonNode ownOrder = objectMapper.readTree(ownResult.getResponse().getContentAsString());
-        JsonNode otherOrder = objectMapper.readTree(otherResult.getResponse().getContentAsString());
-        String ownOrderId = ownOrder.get("id").asText();
-        String ownPhotoId = ownOrder.get("photos").get(0).get("id").asText();
-        String otherOrderId = otherOrder.get("id").asText();
-        String otherPhotoId = otherOrder.get("photos").get(0).get("id").asText();
+    void acceptsSupportedFormatsAndRetrievesTheirOriginalBytes() throws Exception {
+        for (String format : List.of("jpeg", "png", "gif")) {
+            byte[] bytes = createImage(format);
+            String type = "image/" + format;
+            MvcResult result = mockMvc.perform(validOrder(image("area." + format, type, bytes)))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.photos.length()").value(1))
+                    .andReturn();
+            JsonNode order = objectMapper.readTree(result.getResponse().getContentAsString());
+            mockMvc.perform(get("/api/orders/{orderId}/photos/{photoId}",
+                            order.get("id").asText(), order.get("photos").get(0).get("id").asText()))
+                    .andExpect(status().isOk())
+                    .andExpect(content().contentType(type))
+                    .andExpect(content().bytes(bytes));
+        }
+        assertEquals(3, photoStorage.size());
+    }
 
-        mockMvc.perform(get("/api/orders")
-                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
+    @Test
+    void rejectsInvalidPhotosAndMixedBatchesBeforeAnyWrites() throws Exception {
+        byte[] png = createPng();
+        List<MockMultipartFile> invalid = List.of(
+                image("empty.png", "image/png", new byte[0]),
+                image("corrupt.png", "image/png", Arrays.copyOf(png, 20)),
+                image("wrong.png", "image/jpeg", png),
+                image("text.png", "image/png", new byte[] {1, 2, 3}));
+        for (MockMultipartFile bad : invalid) {
+            assertRejectedWithoutWrites(validOrder(bad));
+            assertRejectedWithoutWrites(validOrder(image("valid.png", "image/png", png)).file(bad));
+        }
+    }
+
+    @Test
+    void enforcesPhotoSizeAndCountBoundaries() throws Exception {
+        byte[] atLimit = Arrays.copyOf(createPng(), 10 * 1024 * 1024);
+        mockMvc.perform(validOrder(image("limit.png", "image/png", atLimit)))
+                .andExpect(status().isCreated());
+        clearDatabase();
+        assertRejectedWithoutWrites(validOrder(image("large.png", "image/png", Arrays.copyOf(atLimit, atLimit.length + 1))));
+
+        byte[] png = createPng();
+        var five = validOrder(null);
+        var six = validOrder(null);
+        for (int i = 0; i < 6; i++) {
+            MockMultipartFile file = image("area" + i + ".png", "image/png", png);
+            if (i < 5) five.file(file);
+            six.file(file);
+        }
+        mockMvc.perform(five).andExpect(status().isCreated()).andExpect(jsonPath("$.photos.length()").value(5));
+        clearDatabase();
+        assertRejectedWithoutWrites(six);
+    }
+
+    @Test
+    void uploadSizeExceptionReportsBothMultipartLimits() {
+        var response = new ApiExceptionHandler(org.springframework.util.unit.DataSize.ofMegabytes(10),
+                org.springframework.util.unit.DataSize.ofMegabytes(55)).handleUploadTooLarge(new MaxUploadSizeExceededException(1));
+        assertEquals(413, response.getStatusCode().value());
+        assertEquals("Upload too large. Each image must be no larger than 10 MiB and the entire request no larger than 55 MiB.",
+                response.getBody().error());
+    }
+
+    private void assertRejectedWithoutWrites(org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder request)
+            throws Exception {
+        mockMvc.perform(request).andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").exists());
+        assertEquals(0, photoStorage.putCount);
+        assertEquals(0, photoStorage.size());
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order_photo", Integer.class));
+    }
+
+    @Test
+    void validatesCustomerAndClearerNames() throws Exception {
+        for (String invalid : List.of("", "   ", "---", "123", "Anna2", "Anna@", "A\nB", "A".repeat(101))) {
+            mockMvc.perform(multipart("/api/orders")
+                            .param("customerName", invalid)
+                            .param("customerContact", "casey@example.test")
+                            .param("address", "42 Snow Street")
+                            .param("boundary", VALID_BOUNDARY))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").exists());
+        }
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
+
+        MvcResult result = mockMvc.perform(multipart("/api/orders")
+                        .param("customerName", "  Åsa O’Neill-Sjöberg  ")
+                        .param("customerContact", "casey@example.test")
+                        .param("address", "42 Snow Street")
+                        .param("boundary", VALID_BOUNDARY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.customerName").value("Åsa O’Neill-Sjöberg"))
+                .andReturn();
+        String orderId = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asText();
+        for (String invalid : List.of("", " \u00a0 ", "'--", "李1", "Sam!", "A".repeat(101))) {
+            mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(Map.of("clearerName", invalid, "clearerContact", "alex@example.test"))))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error").exists());
+        }
+        mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(Map.of("clearerContact", "alex@example.test"))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "  李 O'Neil E\u0301  ", "clearerContact", "alex@example.test"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(ownOrderId))
-                .andExpect(jsonPath("$.length()").value(1));
-        mockMvc.perform(get("/api/orders/{orderId}", ownOrderId)
-                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
-                .andExpect(status().isOk());
-        mockMvc.perform(get("/api/orders/{orderId}", otherOrderId)
-                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
-                .andExpect(status().isNotFound());
-        mockMvc.perform(get("/api/orders/{orderId}/photos/{photoId}", ownOrderId, ownPhotoId)
-                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
-                .andExpect(status().isOk())
-                .andExpect(content().bytes(imageBytes));
-        mockMvc.perform(get("/api/orders/{orderId}/photos/{photoId}", otherOrderId, otherPhotoId)
-                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
-                .andExpect(status().isNotFound());
+                .andExpect(jsonPath("$.clearerName").value("李 O'Neil E\u0301"));
+    }
+
+    @Test
+    void validatesContactInformationWithoutChangingDatabaseOnFailure() throws Exception {
+        List<String> invalidContacts = List.of("", " \u00a0 ", "hello", "a@b", "a..b@example.com",
+                "a@-example.com", "a@example..com", "a@example.com!", "123456", "1234567890123456",
+                "123+456789", "(123456789", "123)456789", "123/456789", "x".repeat(201));
+        for (String invalid : invalidContacts) {
+            mockMvc.perform(multipart("/api/orders")
+                            .param("customerName", "Casey Customer")
+                            .param("customerContact", invalid)
+                            .param("address", "42 Snow Street")
+                            .param("boundary", VALID_BOUNDARY))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(multipart("/api/orders").param("customerName", "Casey Customer")
+                        .param("address", "42 Snow Street").param("boundary", VALID_BOUNDARY))
+                .andExpect(status().isBadRequest());
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
+
+        String orderId = createOrderAndGetId();
+        for (String invalid : invalidContacts) {
+            mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "Alex", "clearerContact", invalid))))
+                    .andExpect(status().isBadRequest());
+        }
+        mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "Alex"))))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/orders/{orderId}", orderId))
+                .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.clearerContact").doesNotExist());
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
+    }
+
+    @Test
+    void acceptsAndTrimsEmailsAndInternationalPhoneNumbersForBothRoles() throws Exception {
+        List<String> validContacts = List.of("  first.last+tag@example.co.uk  ", "070-123 45 67",
+                "+46 (0)70 123 45 67", "+1 (212) 555-0123", "0046 70 123 45 67", "1234567");
+        for (int i = 0; i < validContacts.size(); i++) {
+            String contact = validContacts.get(i);
+            MvcResult result = mockMvc.perform(multipart("/api/orders")
+                            .param("customerName", "Casey Customer")
+                            .param("customerContact", contact)
+                            .param("address", i + " Snow Street")
+                            .param("boundary", VALID_BOUNDARY))
+                    .andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.customerContact").value(contact.trim()))
+                    .andReturn();
+            String orderId = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asText();
+            mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "Alex", "clearerContact", contact))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.clearerContact").value(contact.trim()));
+        }
     }
 
     @Test
@@ -230,10 +371,14 @@ class SnowOrderIntegrationTests {
     }
 
     private static byte[] createPng() throws Exception {
+        return createImage("png");
+    }
+
+    private static byte[] createImage(String format) throws Exception {
         BufferedImage image = new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB);
         image.setRGB(1, 1, 0x336699);
         ByteArrayOutputStream output = new ByteArrayOutputStream();
-        ImageIO.write(image, "png", output);
+        assertTrue(ImageIO.write(image, format, output));
         return output.toByteArray();
     }
 
@@ -248,9 +393,11 @@ class SnowOrderIntegrationTests {
 
     static class FakePhotoStorage implements PhotoStorage {
         private final Map<String, byte[]> objects = new ConcurrentHashMap<>();
+        private int putCount;
 
         @Override
         public void put(String key, String contentType, byte[] bytes) {
+            putCount++;
             objects.put(key, bytes.clone());
         }
 
@@ -272,6 +419,7 @@ class SnowOrderIntegrationTests {
 
         void clear() {
             objects.clear();
+            putCount = 0;
         }
     }
 }

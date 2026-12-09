@@ -1,10 +1,26 @@
-package org.example.java26gruppblabb3;
+package org.example.java26gruppblabb3.service;
+
+import org.example.java26gruppblabb3.dto.GeoPoint;
+import org.example.java26gruppblabb3.dto.OrderDetails;
+import org.example.java26gruppblabb3.dto.OrderSummary;
+import org.example.java26gruppblabb3.dto.PhotoDetails;
+import org.example.java26gruppblabb3.dto.PhotoUpload;
+import org.example.java26gruppblabb3.exception.OrderConflictException;
+import org.example.java26gruppblabb3.exception.OrderNotFoundException;
+import org.example.java26gruppblabb3.exception.PhotoStorageException;
+import org.example.java26gruppblabb3.repository.OrderPhotoRow;
+import org.example.java26gruppblabb3.repository.OrderRepository;
+import org.example.java26gruppblabb3.repository.OrderRow;
+import org.example.java26gruppblabb3.storage.PhotoStorage;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -32,11 +48,19 @@ public class OrderService {
     private final OrderRepository repository;
     private final PhotoStorage photoStorage;
     private final ObjectMapper objectMapper;
+    private final TransactionTemplate transactions;
+    private final ImageAnalysisService imageAnalysis;
+    private final boolean analysisEnabled;
 
-    public OrderService(OrderRepository repository, PhotoStorage photoStorage, ObjectMapper objectMapper) {
+    public OrderService(OrderRepository repository, PhotoStorage photoStorage, ObjectMapper objectMapper,
+                        PlatformTransactionManager transactionManager, ImageAnalysisService imageAnalysis,
+                        @Value("${snowclear.image-analysis.enabled:false}") boolean analysisEnabled) {
         this.repository = repository;
         this.photoStorage = photoStorage;
         this.objectMapper = objectMapper;
+        this.transactions = new TransactionTemplate(transactionManager);
+        this.imageAnalysis = imageAnalysis;
+        this.analysisEnabled = analysisEnabled;
     }
 
     public List<OrderSummary> getOrders(String username, boolean clearer) {
@@ -47,7 +71,6 @@ public class OrderService {
         return toDetails(findAccessibleOrder(id, username, clearer));
     }
 
-    @Transactional
     public OrderDetails createOrder(
             String createdBy,
             String customerName,
@@ -57,12 +80,27 @@ public class OrderService {
             List<GeoPoint> boundary,
             List<PhotoUpload> photos
     ) {
-        String normalizedCustomerName = requiredText(customerName, "Customer name", 100);
-        String normalizedCustomerContact = requiredText(customerContact, "Contact information", 200);
+        String normalizedCustomerName = requiredName(customerName, "Customer name");
+        String normalizedCustomerContact = requiredContact(customerContact);
         String normalizedAddress = requiredText(address, "Address", 200);
         String normalizedNotes = optionalText(notes, "Notes", 2_000);
         PolygonValidator.validate(boundary);
         List<ValidatedPhoto> validPhotos = validatePhotos(photos);
+
+        if (analysisEnabled) {
+            for (ValidatedPhoto photo : validPhotos) {
+                ImageAnalysisService.Result result = imageAnalysis.analyze(photo.contentType(), photo.bytes());
+                if (result == ImageAnalysisService.Result.SNOW_ABSENT) {
+                    throw new IllegalArgumentException("The image does not show snow relevant to snow clearing. Please choose another image.");
+                }
+                if (result == ImageAnalysisService.Result.UNCERTAIN) {
+                    throw new IllegalArgumentException("Snow could not be determined. Please provide a clearer image.");
+                }
+                if (result != ImageAnalysisService.Result.SNOW_PRESENT) {
+                    throw new GeminiService.GeminiException("Image analysis returned an invalid response.");
+                }
+            }
+        }
 
         String boundaryJson;
         try {
@@ -74,23 +112,25 @@ public class OrderService {
         UUID orderId = UUID.randomUUID();
         List<String> uploadedKeys = new ArrayList<>();
         try {
-            for (ValidatedPhoto photo : validPhotos) {
-                String key = "orders/" + orderId + "/" + UUID.randomUUID();
-                try {
-                    photoStorage.put(key, photo.contentType(), photo.bytes());
-                } catch (RuntimeException exception) {
-                    throw new PhotoStorageException("Photo storage is unavailable. Check Garage settings and bucket.", exception);
+            return transactions.execute(status -> {
+                for (ValidatedPhoto photo : validPhotos) {
+                    String key = "orders/" + orderId + "/" + UUID.randomUUID();
+                    try {
+                        photoStorage.put(key, photo.contentType(), photo.bytes());
+                    } catch (RuntimeException exception) {
+                        throw new PhotoStorageException("Photo storage is unavailable. Check Garage settings and bucket.", exception);
+                    }
+                    uploadedKeys.add(key);
+                    photo.objectKey(key);
                 }
-                uploadedKeys.add(key);
-                photo.objectKey(key);
-            }
 
-            repository.insertOrder(orderId, createdBy, normalizedCustomerName, normalizedCustomerContact,
-                    normalizedAddress, normalizedNotes, boundaryJson, LocalDateTime.now());
-            for (ValidatedPhoto photo : validPhotos) {
-                repository.insertPhoto(photo.id(), orderId, photo.objectKey(), photo.fileName(), photo.contentType());
-            }
-            return toDetails(findOrder(orderId));
+                repository.insertOrder(orderId, normalizedCustomerName, normalizedCustomerContact, normalizedAddress,
+                        normalizedNotes, boundaryJson, LocalDateTime.now());
+                for (ValidatedPhoto photo : validPhotos) {
+                    repository.insertPhoto(photo.id(), orderId, photo.objectKey(), photo.fileName(), photo.contentType());
+                }
+                return getOrder(orderId);
+            });
         } catch (RuntimeException exception) {
             for (String key : uploadedKeys) {
                 try {
@@ -105,8 +145,8 @@ public class OrderService {
 
     @Transactional
     public OrderDetails claimOrder(UUID orderId, String clearerName, String clearerContact) {
-        String normalizedName = requiredText(clearerName, "Clearer name", 100);
-        String normalizedContact = requiredText(clearerContact, "Contact information", 200);
+        String normalizedName = requiredName(clearerName, "Clearer name");
+        String normalizedContact = requiredContact(clearerContact);
         if (repository.claim(orderId, normalizedName, normalizedContact) == 0) {
             if (repository.findOrder(orderId).isEmpty()) {
                 throw new OrderNotFoundException("Order not found.");
@@ -238,6 +278,37 @@ public class OrderService {
             return "photo";
         }
         return normalized.length() > 200 ? normalized.substring(normalized.length() - 200) : normalized;
+    }
+
+    private String requiredName(String value, String label) {
+        String normalized = value == null ? "" : value.replaceAll("(?U)^[\\s\\uFEFF]+|[\\s\\uFEFF]+$", "");
+        if (normalized.isEmpty()) {
+            throw new IllegalArgumentException(label + " is required.");
+        }
+        if (normalized.length() > 100) {
+            throw new IllegalArgumentException(label + " must be 100 characters or fewer.");
+        }
+        if (!normalized.matches("[\\p{L}\\p{M} '’\\-]+") || !normalized.matches("(?s).*\\p{L}.*")) {
+            throw new IllegalArgumentException(label + " must contain a letter and use only letters, spaces, hyphens, or apostrophes.");
+        }
+        return normalized;
+    }
+
+    private String requiredContact(String value) {
+        String normalized = value == null ? "" : value.replaceAll(
+                "^[\\x09-\\x0D\\x20\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+"
+                        + "|[\\x09-\\x0D\\x20\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+$", "");
+        String emailPattern = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*@"
+                + "(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\\.)+[A-Za-z]{2,63}";
+        boolean email = normalized.matches(emailPattern) && normalized.indexOf('@') <= 64;
+        boolean phone = normalized.matches("\\+?(?:[0-9]|\\([0-9]+\\))(?:[0-9 -]|\\([0-9]+\\))*")
+                && normalized.matches(".*[0-9)]")
+                && normalized.replaceAll("[^0-9]", "").length() >= 7
+                && normalized.replaceAll("[^0-9]", "").length() <= 15;
+        if (normalized.length() > 200 || (!email && !phone)) {
+            throw new IllegalArgumentException("Enter a valid email address or phone number (200 characters or fewer).");
+        }
+        return normalized;
     }
 
     private String requiredText(String value, String label, int maxLength) {
