@@ -124,12 +124,12 @@ public class OrderService {
                     photo.objectKey(key);
                 }
 
-                repository.insertOrder(orderId, normalizedCustomerName, normalizedCustomerContact, normalizedAddress,
-                        normalizedNotes, boundaryJson, LocalDateTime.now());
+                repository.insertOrder(orderId, createdBy, normalizedCustomerName, normalizedCustomerContact,
+                        normalizedAddress, normalizedNotes, boundaryJson, LocalDateTime.now());
                 for (ValidatedPhoto photo : validPhotos) {
                     repository.insertPhoto(photo.id(), orderId, photo.objectKey(), photo.fileName(), photo.contentType());
                 }
-                return getOrder(orderId);
+                return getOrder(orderId, createdBy, false);
             });
         } catch (RuntimeException exception) {
             for (String key : uploadedKeys) {
