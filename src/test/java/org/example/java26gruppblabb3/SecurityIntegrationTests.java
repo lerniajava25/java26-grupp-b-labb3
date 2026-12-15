@@ -52,14 +52,16 @@ class SecurityIntegrationTests {
 
     @BeforeEach
     void clearOrders() {
+        jdbcTemplate.update("DELETE FROM snow_clearer_verification");
         jdbcTemplate.update("DELETE FROM snow_order_photo");
         jdbcTemplate.update("DELETE FROM snow_order");
     }
 
     @Test
-    void bothSeededRolesUseTheSameLoginFormAndReceiveTheirRoleInSession() throws Exception {
+    void allSeededRolesUseTheSameLoginFormAndReceiveTheirRoleInSession() throws Exception {
         login(TestUserSeeder.USER_USERNAME, TestUserSeeder.USER_PASSWORD, "USER");
         login(TestUserSeeder.CLEARER_USERNAME, TestUserSeeder.CLEARER_PASSWORD, "CLEARER");
+        login(TestUserSeeder.ADMIN_USERNAME, TestUserSeeder.ADMIN_PASSWORD, "ADMIN");
 
         mockMvc.perform(formLogin()
                         .user(TestUserSeeder.USER_USERNAME)
@@ -124,6 +126,7 @@ class SecurityIntegrationTests {
                         .contentType("application/json")
                         .content("{\"clearerName\":\"A Clearer\",\"clearerContact\":\"clearer@example.test\"}"))
                 .andExpect(status().isForbidden());
+        approveClearerInDatabase();
         mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
                         .session(clearerSession)
                         .with(csrf())
@@ -140,14 +143,12 @@ class SecurityIntegrationTests {
         MockHttpSession clearerSession = login(TestUserSeeder.CLEARER_USERNAME,
                 TestUserSeeder.CLEARER_PASSWORD, "CLEARER");
 
-        String userOrderId = createOrderId(createOrder()
+        String userOrderId = createOrderId(createOrder("Snow User")
                 .session(userSession)
-                .with(csrf())
-                .param("customerName", "Snow User"));
-        String clearerOrderId = createOrderId(createOrder()
+                .with(csrf()));
+        String clearerOrderId = createOrderId(createOrder("Snow Clearer")
                 .with(user(TestUserSeeder.CLEARER_USERNAME).roles("CLEARER"))
-                .with(csrf())
-                .param("customerName", "Snow Clearer"));
+                .with(csrf()));
 
         mockMvc.perform(get("/api/orders").session(userSession))
                 .andExpect(status().isOk())
@@ -156,6 +157,7 @@ class SecurityIntegrationTests {
         mockMvc.perform(get("/api/orders").session(clearerSession))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[*].id").value(org.hamcrest.Matchers.hasItems(userOrderId, clearerOrderId)));
+        approveClearerInDatabase();
         mockMvc.perform(post("/api/orders/{orderId}/claim", userOrderId)
                         .session(clearerSession)
                         .with(csrf())
@@ -180,11 +182,75 @@ class SecurityIntegrationTests {
     }
 
     @Test
+    void clearersMustApplyAndBeApprovedBeforeClaimingJobs() throws Exception {
+        MockHttpSession userSession = login(TestUserSeeder.USER_USERNAME, TestUserSeeder.USER_PASSWORD, "USER");
+        MockHttpSession clearerSession = login(TestUserSeeder.CLEARER_USERNAME,
+                TestUserSeeder.CLEARER_PASSWORD, "CLEARER");
+        MockHttpSession adminSession = login(TestUserSeeder.ADMIN_USERNAME, TestUserSeeder.ADMIN_PASSWORD, "ADMIN");
+        String orderId = createOrderId(createOrder().session(userSession).with(csrf()));
+        String application = "{\"applicantName\":\"Alex Clearer\",\"contact\":\"alex@example.test\","
+                + "\"experience\":\"Several winters of residential snow clearing experience.\"}";
+        String claim = "{\"clearerName\":\"Alex Clearer\",\"clearerContact\":\"alex@example.test\"}";
+
+        mockMvc.perform(get("/api/clearer/verification").session(userSession))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/clearer/verification").session(clearerSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(false))
+                .andExpect(jsonPath("$.application").value(org.hamcrest.Matchers.nullValue()));
+        mockMvc.perform(post("/api/clearer/verification").session(clearerSession)
+                        .contentType("application/json").content(application))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/clearer/verification").session(clearerSession).with(csrf())
+                        .contentType("application/json").content("{\"applicantName\":\"\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(post("/api/clearer/verification").session(clearerSession).with(csrf())
+                        .contentType("application/json").content(application))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.verified").value(false))
+                .andExpect(jsonPath("$.application.status").value("PENDING"));
+        mockMvc.perform(post("/api/clearer/verification").session(clearerSession).with(csrf())
+                        .contentType("application/json").content(application))
+                .andExpect(status().isConflict());
+        mockMvc.perform(post("/api/orders/{orderId}/claim", orderId).session(clearerSession).with(csrf())
+                        .contentType("application/json").content(claim))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/admin/verification-applications").session(userSession))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/verification-applications").session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].username").value(TestUserSeeder.CLEARER_USERNAME))
+                .andExpect(jsonPath("$[0].experience").value("Several winters of residential snow clearing experience."));
+        mockMvc.perform(post("/api/admin/verification-applications/{username}/approve",
+                        TestUserSeeder.CLEARER_USERNAME).session(adminSession)
+                        .contentType("application/json").content("{}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/admin/verification-applications/{username}/approve",
+                        TestUserSeeder.CLEARER_USERNAME).session(adminSession).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("APPROVED"))
+                .andExpect(jsonPath("$.reviewedBy").value(TestUserSeeder.ADMIN_USERNAME))
+                .andExpect(jsonPath("$.reviewedAt").isNotEmpty());
+        mockMvc.perform(post("/api/admin/verification-applications/{username}/approve",
+                        TestUserSeeder.CLEARER_USERNAME).session(adminSession).with(csrf()))
+                .andExpect(status().isConflict());
+        mockMvc.perform(get("/api/clearer/verification").session(clearerSession))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true));
+        mockMvc.perform(post("/api/orders/{orderId}/claim", orderId).session(clearerSession).with(csrf())
+                        .contentType("application/json").content(claim))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     void seedingIsIdempotentAndDoesNotReplaceExistingCredentials() {
         Map<String, Object> initialUser = jdbcTemplate.queryForMap(
                 "SELECT password_hash, role_name FROM app_user WHERE username = ?", TestUserSeeder.USER_USERNAME);
         Map<String, Object> initialClearer = jdbcTemplate.queryForMap(
                 "SELECT password_hash, role_name FROM app_user WHERE username = ?", TestUserSeeder.CLEARER_USERNAME);
+        Map<String, Object> initialAdmin = jdbcTemplate.queryForMap(
+                "SELECT password_hash, role_name FROM app_user WHERE username = ?", TestUserSeeder.ADMIN_USERNAME);
 
         testUserSeeder.seedUsers();
 
@@ -192,7 +258,9 @@ class SecurityIntegrationTests {
                 "SELECT password_hash, role_name FROM app_user WHERE username = ?", TestUserSeeder.USER_USERNAME));
         assertEquals(initialClearer, jdbcTemplate.queryForMap(
                 "SELECT password_hash, role_name FROM app_user WHERE username = ?", TestUserSeeder.CLEARER_USERNAME));
-        assertEquals(2, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM app_user", Integer.class));
+        assertEquals(initialAdmin, jdbcTemplate.queryForMap(
+                "SELECT password_hash, role_name FROM app_user WHERE username = ?", TestUserSeeder.ADMIN_USERNAME));
+        assertEquals(3, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM app_user", Integer.class));
         assertTrue(passwordEncoder.matches(TestUserSeeder.USER_PASSWORD, (String) initialUser.get("PASSWORD_HASH"))
                 || passwordEncoder.matches(TestUserSeeder.USER_PASSWORD, (String) initialUser.get("password_hash")));
     }
@@ -206,8 +274,13 @@ class SecurityIntegrationTests {
     }
 
     private static org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder createOrder() {
+        return createOrder("Casey Customer");
+    }
+
+    private static org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder createOrder(
+            String customerName) {
         return multipart("/api/orders")
-                .param("customerName", "Casey Customer")
+                .param("customerName", customerName)
                 .param("customerContact", "casey@example.test")
                 .param("address", "42 Snow Street")
                 .param("notes", "Clear the front path")
@@ -218,5 +291,13 @@ class SecurityIntegrationTests {
             throws Exception {
         MvcResult created = mockMvc.perform(request).andExpect(status().isCreated()).andReturn();
         return objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+    }
+
+    private void approveClearerInDatabase() {
+        jdbcTemplate.update("INSERT INTO snow_clearer_verification "
+                        + "(username, applicant_name, contact, experience, status, submitted_at, reviewed_by, reviewed_at) "
+                        + "VALUES (?, ?, ?, ?, 'APPROVED', CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP)",
+                TestUserSeeder.CLEARER_USERNAME, "Alex Clearer", "alex@example.test", "Test verification",
+                TestUserSeeder.ADMIN_USERNAME);
     }
 }

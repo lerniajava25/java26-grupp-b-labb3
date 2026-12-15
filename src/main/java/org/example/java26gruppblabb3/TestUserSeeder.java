@@ -12,6 +12,8 @@ public class TestUserSeeder implements ApplicationRunner {
     static final String USER_PASSWORD = "snowuser-demo";
     static final String CLEARER_USERNAME = "snowclearer";
     static final String CLEARER_PASSWORD = "snowclearer-demo";
+    static final String ADMIN_USERNAME = "snowadmin";
+    static final String ADMIN_PASSWORD = "snowadmin-demo";
 
     private final JdbcTemplate jdbcTemplate;
     private final PasswordEncoder passwordEncoder;
@@ -29,6 +31,7 @@ public class TestUserSeeder implements ApplicationRunner {
     void seedUsers() {
         seedUser(USER_USERNAME, USER_PASSWORD, "USER");
         seedUser(CLEARER_USERNAME, CLEARER_PASSWORD, "CLEARER");
+        seedUser(ADMIN_USERNAME, ADMIN_PASSWORD, "ADMIN");
     }
 
     private void seedUser(String username, String password, String role) {

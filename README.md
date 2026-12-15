@@ -30,10 +30,22 @@ Open `http://localhost:8080` and sign in using the compact sign-in form and one 
 | --- | --- | --- |
 | Regular user | `snowuser` | `snowuser-demo` |
 | Snow clearer | `snowclearer` | `snowclearer-demo` |
+| Administrator | `snowadmin` | `snowadmin-demo` |
 
-Both roles use the same sign-in form; account creation is not available. Both roles can request clearing or find a job using the right-aligned workflow buttons. Regular users can enter contact and property information, draw a closed polygon with the map's polygon tool, optionally attach up to five photos, and post a request; their job list contains only requests created by their account, including requests already claimed. Snow clearers can review open requests, see the marked area and photos, and claim a request. Use **Sign out** to end the session.
+All roles use the same sign-in form; account creation is not available. Regular users can enter contact and property information, draw a closed polygon with the map's polygon tool, optionally attach up to five photos, and post a request; their job list contains only requests created by their account, including requests already claimed. Snow clearers can browse open requests, but must first submit their experience for admin review and be approved before they can claim a job. Administrators can review applications and approve clearers; approval is recorded with the reviewer and timestamp. Use **Sign out** to end the session.
 
-Accounts are stored in the `app_user` table in the local H2 database. The application stores BCrypt password hashes and seeds either demo account only when its username is missing; restarting the app does not replace existing passwords or roles. These fixed demo credentials are for local testing only and must be replaced with a secure account-management and secrets strategy before deployment.
+The clearer verification workflow uses these session-authenticated, CSRF-protected endpoints:
+
+| Method and path | Access | Purpose |
+| --- | --- | --- |
+| `GET /api/clearer/verification` | `CLEARER` | Return the clearer's application and current verification state |
+| `POST /api/clearer/verification` | `CLEARER` | Submit applicant name, contact, and experience as JSON |
+| `GET /api/admin/verification-applications` | `ADMIN` | List applications for review |
+| `POST /api/admin/verification-applications/{username}/approve` | `ADMIN` | Approve a pending application |
+
+An application can be submitted only once per clearer account. Review is one-way in this prototype: admins can approve pending applications but cannot reject or revoke an approval through the UI.
+
+Accounts are stored in the `app_user` table in the local H2 database, and applications and review status are stored separately. The application stores BCrypt password hashes and seeds each demo account only when its username is missing; restarting the app does not replace existing passwords or roles. These fixed demo credentials are for local testing only and must be replaced with a secure account-management and secrets strategy before deployment.
 
 The local H2 database is stored under `./data/snow-clearing`. Back up this directory along with the Garage bucket if you need to preserve local prototype data. The S3 bucket must be reachable and its configured access key must be permitted to put, get, and delete objects. Photo uploads are limited to JPEG, PNG, and GIF; each file can be at most 10 MB, with up to five files per request.
 
@@ -79,4 +91,4 @@ The tests use an isolated in-memory H2 database and in-memory photo storage, so 
 
 ## Prototype limitations
 
-The app has session-based sign-in and request ownership checks, but there is no account creation, payment, or moderation. The requester/clearer names and contact details on an order are still supplied separately and are not verified against the signed-in profile. Requests created before ownership tracking was introduced have no associated account and are not visible to regular users; clearers can still see those legacy requests while they remain open. The two fixed demo credentials are insecure and are not suitable for production. Do not expose this prototype to the public internet or use it for sensitive personal information without replacing the seeded credentials and adding production-grade account management, privacy controls, and operational hardening. The map defaults to Stockholm and uses browser-loaded OpenStreetMap/MapLibre assets; the address is entered as text and is not geocoded.
+The app has session-based sign-in and request ownership checks, but there is no account creation or payment. The requester/clearer names and contact details on an order are still supplied separately and are not verified against the signed-in profile. Requests created before ownership tracking was introduced have no associated account and are not visible to regular users; clearers can still see those legacy requests while they remain open. Verification is a prototype admin approval flow and does not independently validate submitted experience or identity documents. The fixed demo credentials are insecure and are not suitable for production. Do not expose this prototype to the public internet or use it for sensitive personal information without replacing the seeded credentials and adding production-grade account management, privacy controls, and operational hardening. The map defaults to Stockholm and uses browser-loaded OpenStreetMap/MapLibre assets; the address is entered as text and is not geocoded.

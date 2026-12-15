@@ -6,6 +6,7 @@ import org.example.java26gruppblabb3.dto.OrderDetails;
 import org.example.java26gruppblabb3.dto.OrderSummary;
 import org.example.java26gruppblabb3.dto.PhotoUpload;
 import org.example.java26gruppblabb3.service.OrderService;
+import org.example.java26gruppblabb3.service.VerificationService;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
@@ -38,12 +39,15 @@ public class OrderController {
     };
 
     private final OrderService orderService;
+    private final VerificationService verificationService;
     private final ObjectMapper objectMapper;
     private final boolean imageAnalysisEnabled;
 
-    public OrderController(OrderService orderService, ObjectMapper objectMapper,
+    public OrderController(OrderService orderService, VerificationService verificationService,
+                           ObjectMapper objectMapper,
                            @Value("${snowclear.image-analysis.enabled:false}") boolean imageAnalysisEnabled) {
         this.orderService = orderService;
+        this.verificationService = verificationService;
         this.objectMapper = objectMapper;
         this.imageAnalysisEnabled = imageAnalysisEnabled;
     }
@@ -96,7 +100,9 @@ public class OrderController {
     }
 
     @PostMapping("/{orderId}/claim")
-    public OrderDetails claimOrder(@PathVariable UUID orderId, @RequestBody ClaimRequest request) {
+    public OrderDetails claimOrder(@PathVariable UUID orderId, @RequestBody ClaimRequest request,
+                                   Authentication authentication) {
+        verificationService.requireVerifiedClearer(authentication.getName());
         return orderService.claimOrder(orderId, request.clearerName(), request.clearerContact());
     }
 

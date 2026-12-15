@@ -23,6 +23,9 @@ public class SecurityConfiguration {
         http
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers("/", "/index.html", "/favicon.ico", "/api/session").permitAll()
+                        .requestMatchers("/api/clearer/verification").hasRole("CLEARER")
+                        .requestMatchers(HttpMethod.GET, "/api/admin/verification-applications").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/admin/verification-applications/*/approve").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/orders").hasAnyRole("USER", "CLEARER")
                         .requestMatchers(HttpMethod.GET, "/api/orders", "/api/orders/*",
                                 "/api/orders/*/photos/*").hasAnyRole("USER", "CLEARER")

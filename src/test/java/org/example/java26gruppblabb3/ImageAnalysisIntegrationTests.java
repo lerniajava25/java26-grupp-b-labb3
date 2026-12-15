@@ -12,6 +12,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
@@ -59,6 +60,9 @@ class ImageAnalysisIntegrationTests {
     @Test
     void exposesOnlyTheEnabledFlag() throws Exception {
         mockMvc.perform(get("/api/orders/config"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/orders/config")
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.imageAnalysisEnabled").value(true))
                 .andExpect(jsonPath("$.length()").value(1));
@@ -133,7 +137,10 @@ class ImageAnalysisIntegrationTests {
     }
 
     static MockMultipartHttpServletRequestBuilder order() {
-        return multipart("/api/orders").param("customerName", "Casey Customer")
+        return multipart("/api/orders")
+                .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER"))
+                .with(SecurityMockMvcRequestPostProcessors.csrf())
+                .param("customerName", "Casey Customer")
                 .param("customerContact", "casey@example.test").param("address", "42 Snow Street")
                 .param("boundary", BOUNDARY);
     }

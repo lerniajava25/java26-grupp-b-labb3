@@ -21,8 +21,6 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectMapper;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -70,8 +68,13 @@ class SnowOrderIntegrationTests {
 
     @BeforeEach
     void clearDatabase() {
+        jdbcTemplate.update("DELETE FROM snow_clearer_verification");
         jdbcTemplate.update("DELETE FROM snow_order_photo");
         jdbcTemplate.update("DELETE FROM snow_order");
+        jdbcTemplate.update("INSERT INTO snow_clearer_verification "
+                        + "(username, applicant_name, contact, experience, status, submitted_at, reviewed_by, reviewed_at) "
+                        + "VALUES ('snowclearer', 'Alex Clearer', 'alex@example.test', 'Test verification', "
+                        + "'APPROVED', CURRENT_TIMESTAMP, 'snowadmin', CURRENT_TIMESTAMP)");
         photoStorage.clear();
     }
 
@@ -113,7 +116,8 @@ class SnowOrderIntegrationTests {
                     .andReturn();
             JsonNode order = objectMapper.readTree(result.getResponse().getContentAsString());
             mockMvc.perform(get("/api/orders/{orderId}/photos/{photoId}",
-                            order.get("id").asText(), order.get("photos").get(0).get("id").asText()))
+                            order.get("id").asText(), order.get("photos").get(0).get("id").asText())
+                            .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER")))
                     .andExpect(status().isOk())
                     .andExpect(content().contentType(type))
                     .andExpect(content().bytes(bytes));
@@ -178,6 +182,8 @@ class SnowOrderIntegrationTests {
     void validatesCustomerAndClearerNames() throws Exception {
         for (String invalid : List.of("", "   ", "---", "123", "Anna2", "Anna@", "A\nB", "A".repeat(101))) {
             mockMvc.perform(multipart("/api/orders")
+                            .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER"))
+                            .with(SecurityMockMvcRequestPostProcessors.csrf())
                             .param("customerName", invalid)
                             .param("customerContact", "casey@example.test")
                             .param("address", "42 Snow Street")
@@ -188,6 +194,8 @@ class SnowOrderIntegrationTests {
         assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
 
         MvcResult result = mockMvc.perform(multipart("/api/orders")
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .param("customerName", "  Åsa O’Neill-Sjöberg  ")
                         .param("customerContact", "casey@example.test")
                         .param("address", "42 Snow Street")
@@ -198,16 +206,22 @@ class SnowOrderIntegrationTests {
         String orderId = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asText();
         for (String invalid : List.of("", " \u00a0 ", "'--", "李1", "Sam!", "A".repeat(101))) {
             mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                            .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER"))
+                            .with(SecurityMockMvcRequestPostProcessors.csrf())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsBytes(Map.of("clearerName", invalid, "clearerContact", "alex@example.test"))))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.error").exists());
         }
         mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsBytes(Map.of("clearerContact", "alex@example.test"))))
                 .andExpect(status().isBadRequest());
         mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "  李 O'Neil E\u0301  ", "clearerContact", "alex@example.test"))))
                 .andExpect(status().isOk())
@@ -221,13 +235,18 @@ class SnowOrderIntegrationTests {
                 "123+456789", "(123456789", "123)456789", "123/456789", "x".repeat(201));
         for (String invalid : invalidContacts) {
             mockMvc.perform(multipart("/api/orders")
+                            .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER"))
+                            .with(SecurityMockMvcRequestPostProcessors.csrf())
                             .param("customerName", "Casey Customer")
                             .param("customerContact", invalid)
                             .param("address", "42 Snow Street")
                             .param("boundary", VALID_BOUNDARY))
                     .andExpect(status().isBadRequest());
         }
-        mockMvc.perform(multipart("/api/orders").param("customerName", "Casey Customer")
+        mockMvc.perform(multipart("/api/orders")
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .param("customerName", "Casey Customer")
                         .param("address", "42 Snow Street").param("boundary", VALID_BOUNDARY))
                 .andExpect(status().isBadRequest());
         assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
@@ -235,15 +254,20 @@ class SnowOrderIntegrationTests {
         String orderId = createOrderAndGetId();
         for (String invalid : invalidContacts) {
             mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                            .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER"))
+                            .with(SecurityMockMvcRequestPostProcessors.csrf())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "Alex", "clearerContact", invalid))))
                     .andExpect(status().isBadRequest());
         }
         mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "Alex"))))
                 .andExpect(status().isBadRequest());
-        mockMvc.perform(get("/api/orders/{orderId}", orderId))
+        mockMvc.perform(get("/api/orders/{orderId}", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
                 .andExpect(jsonPath("$.status").value("OPEN"))
                 .andExpect(jsonPath("$.clearerContact").doesNotExist());
         assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
@@ -256,6 +280,8 @@ class SnowOrderIntegrationTests {
         for (int i = 0; i < validContacts.size(); i++) {
             String contact = validContacts.get(i);
             MvcResult result = mockMvc.perform(multipart("/api/orders")
+                            .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER"))
+                            .with(SecurityMockMvcRequestPostProcessors.csrf())
                             .param("customerName", "Casey Customer")
                             .param("customerContact", contact)
                             .param("address", i + " Snow Street")
@@ -265,6 +291,8 @@ class SnowOrderIntegrationTests {
                     .andReturn();
             String orderId = objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asText();
             mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                            .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER"))
+                            .with(SecurityMockMvcRequestPostProcessors.csrf())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsBytes(Map.of("clearerName", "Alex", "clearerContact", contact))))
                     .andExpect(status().isOk())
@@ -314,6 +342,24 @@ class SnowOrderIntegrationTests {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void unverifiedClearerCannotClaimAnOpenOrder() throws Exception {
+        String orderId = createOrderAndGetId();
+        jdbcTemplate.update("DELETE FROM snow_clearer_verification WHERE username = 'snowclearer'");
+
+        mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(Map.of(
+                                "clearerName", "Alex", "clearerContact", "alex@example.test"))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/orders/{orderId}", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("OPEN"));
     }
 
     private String createOrderAndGetId() throws Exception {

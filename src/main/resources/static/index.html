@@ -45,6 +45,17 @@
         .nav { display: flex; gap: .5rem; }
         .account-controls { display: flex; align-items: center; gap: .45rem; color: #71817b; font-size: .76rem; }
         .account-status { max-width: 13rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .verified-badge {
+            display: grid;
+            place-items: center;
+            width: 1.25rem;
+            height: 1.25rem;
+            border-radius: 50%;
+            background: #e4f4ed;
+            color: #176f5d;
+            font-size: .8rem;
+            font-weight: 800;
+        }
         .nav button, .secondary-button {
             border: 1px solid #d7e2dd;
             border-radius: .7rem;
@@ -64,6 +75,7 @@
             padding: 1rem clamp(1rem, 4vw, 3.5rem) 2rem;
             align-items: start;
         }
+        .workspace.map-hidden { grid-template-columns: minmax(0, 900px); justify-content: center; }
         .card {
             background: #fff;
             border: 1px solid #e0e8e4;
@@ -161,6 +173,30 @@
             box-shadow: 0 1px 5px rgb(0 0 0 / 45%);
         }
         .job-list { display: grid; gap: .75rem; margin: .9rem 0 1.1rem; }
+        .application-list { display: grid; gap: 1rem; margin: 1rem 0 1.1rem; }
+        .application-card {
+            display: grid;
+            gap: 1rem;
+            padding: 1.1rem;
+            border: 1px solid #dce8e2;
+            border-radius: .9rem;
+            background: linear-gradient(145deg, #fff 0%, #f5faf7 100%);
+            box-shadow: 0 5px 16px rgb(22 57 47 / 6%);
+        }
+        .application-card-header, .application-card-footer { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+        .application-person h4 { margin: 0; font-size: 1.02rem; }
+        .application-username { display: block; margin-top: .2rem; color: #71817b; font-size: .82rem; }
+        .application-status { flex: 0 0 auto; padding: .3rem .6rem; border-radius: 999px; font-size: .72rem; font-weight: 750; }
+        .application-status-pending { background: #fff3d9; color: #855b12; }
+        .application-status-approved { background: #e4f4ed; color: #176f5d; }
+        .application-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: .7rem 1rem; }
+        .application-field { min-width: 0; }
+        .application-experience { grid-column: 1 / -1; }
+        .application-label { color: #71817b; font-size: .7rem; font-weight: 750; letter-spacing: .06em; text-transform: uppercase; }
+        .application-value { margin: .2rem 0 0; color: #35534b; font-size: .88rem; line-height: 1.5; overflow-wrap: anywhere; }
+        .application-card-footer { border-top: 1px solid #e1ebe6; padding-top: .85rem; }
+        .application-submitted { margin: 0; color: #71817b; font-size: .78rem; }
+        .application-card .primary-button { padding: .65rem .85rem; }
         .job-entry { display: grid; gap: 0; }
         .job-entry.selected { border-radius: .75rem; box-shadow: 0 0 0 2px #d8efe7; }
         .job-card {
@@ -217,6 +253,9 @@
             .nav button { flex: 1; }
             .account-controls { flex-shrink: 0; }
             .map-heading { align-items: flex-start; flex-direction: column; gap: .3rem; }
+            .application-card-header, .application-card-footer { align-items: flex-start; flex-direction: column; }
+            .application-details { grid-template-columns: 1fr; }
+            .application-experience { grid-column: auto; }
         }
     </style>
 </head>
@@ -233,9 +272,12 @@
         <nav id="workflowNav" class="nav" aria-label="Main navigation" hidden>
             <button id="newOrderTab" class="active" type="button">Request clearing</button>
             <button id="jobsTab" type="button">Find a job</button>
+            <button id="clearerVerificationTab" type="button" hidden>Verify account</button>
+            <button id="adminApplicationsTab" type="button" hidden>Applications</button>
         </nav>
         <div class="account-controls">
             <span id="accountStatus" class="account-status">Checking sign-in…</span>
+            <span id="verifiedBadge" class="verified-badge" title="Verified snow clearer" aria-label="Verified snow clearer" hidden>✓</span>
             <button id="logoutButton" type="button" hidden>Sign out</button>
         </div>
     </div>
@@ -319,8 +361,35 @@
             <div id="jobDetail" class="order-details" hidden></div>
             <p id="jobsFeedback" class="feedback" role="status" aria-live="polite"></p>
         </div>
+        <div id="clearerVerificationPanel" hidden>
+            <h3>Snow clearer verification</h3>
+            <p id="verificationStatus" class="panel-intro" role="status" aria-live="polite"></p>
+            <form id="verificationForm" hidden>
+                <div class="field">
+                    <label for="applicantName">Your name</label>
+                    <input id="applicantName" name="applicantName" maxlength="100" autocomplete="name" required>
+                </div>
+                <div class="field">
+                    <label for="verificationContact">Phone or email</label>
+                    <input id="verificationContact" name="contact" maxlength="200" autocomplete="email" required>
+                </div>
+                <div class="field">
+                    <label for="verificationExperience">Snow-clearing experience</label>
+                    <textarea id="verificationExperience" name="experience" maxlength="2000" required></textarea>
+                </div>
+                <button id="submitVerification" class="primary-button" type="submit">Submit application</button>
+                <p id="verificationFeedback" class="feedback" role="status" aria-live="polite"></p>
+            </form>
+        </div>
+        <div id="adminApplicationsPanel" hidden>
+            <h3>Clearer verification applications</h3>
+            <p class="panel-intro">Review applicant details and approve clearers who are ready to claim jobs.</p>
+            <button id="refreshApplications" class="secondary-button" type="button">Refresh applications</button>
+            <div id="applicationList" class="application-list" aria-live="polite"></div>
+            <p id="applicationsFeedback" class="feedback" role="status" aria-live="polite"></p>
+        </div>
     </section>
-    <section class="card map-card" aria-label="Map">
+    <section id="mapCard" class="card map-card" aria-label="Map">
         <div class="map-heading">
             <h3 id="mapTitle">Draw the clearing area</h3>
             <span id="mapHint">Select Draw area to mark a closed area</span>
@@ -390,6 +459,11 @@
     let csrfToken = null;
     let csrfHeaderName = 'X-CSRF-TOKEN';
     let currentRole = null;
+    let currentVerificationVerified = false;
+    const clearerVerificationPanel = document.getElementById('clearerVerificationPanel');
+    const adminApplicationsPanel = document.getElementById('adminApplicationsPanel');
+    const mapCard = document.getElementById('mapCard');
+    const verifiedBadge = document.getElementById('verifiedBadge');
 
     function setDrawingMode(active) {
         drawingMode = active;
@@ -1019,11 +1093,22 @@
         }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
     });
 
+    function setWorkspaceMapVisible(visible) {
+        mapCard.hidden = !visible;
+        workspace.classList.toggle('map-hidden', !visible);
+        if (visible) resizeMap();
+    }
+
     function setView(showJobs) {
         createPanel.hidden = showJobs;
         jobsPanel.hidden = !showJobs;
+        clearerVerificationPanel.hidden = true;
+        adminApplicationsPanel.hidden = true;
+        setWorkspaceMapVisible(true);
         document.getElementById('newOrderTab').classList.toggle('active', !showJobs);
         document.getElementById('jobsTab').classList.toggle('active', showJobs);
+        document.getElementById('clearerVerificationTab').classList.remove('active');
+        document.getElementById('adminApplicationsTab').classList.remove('active');
         document.getElementById('mapTitle').textContent = showJobs ? 'Selected job area' : 'Draw the clearing area';
         drawTools.hidden = showJobs;
         if (showJobs) {
@@ -1037,13 +1122,16 @@
                 : 'Select Draw area to mark a closed area';
         }
         updateBoundaryHint();
-        resizeMap();
-        if (showJobs) loadJobs();
+        if (showJobs) refreshJobs();
     }
 
     document.getElementById('newOrderTab').addEventListener('click', () => setView(false));
     document.getElementById('jobsTab').addEventListener('click', () => setView(true));
-    document.getElementById('refreshJobs').addEventListener('click', loadJobs);
+    document.getElementById('refreshJobs').addEventListener('click', refreshJobs);
+    document.getElementById('clearerVerificationTab').addEventListener('click', showClearerVerification);
+    document.getElementById('adminApplicationsTab').addEventListener('click', showAdminApplications);
+    document.getElementById('refreshApplications').addEventListener('click', loadAdminApplications);
+    document.getElementById('verificationForm').addEventListener('submit', submitVerification);
     logoutButton.addEventListener('click', async () => {
         logoutButton.disabled = true;
         try {
@@ -1085,19 +1173,164 @@
                 document.getElementById('jobsIntro').textContent = 'Review requests you created, including ones that have already been claimed.';
                 document.getElementById('refreshJobs').textContent = 'Refresh requests';
             } else if (session.role === 'CLEARER') {
+                document.getElementById('clearerVerificationTab').hidden = false;
                 document.getElementById('jobsHeading').textContent = 'Available jobs';
                 document.getElementById('jobsIntro').textContent = 'Choose an open request to see its marked boundary and photos. The first clearer to claim it gets the job.';
                 document.getElementById('refreshJobs').textContent = 'Refresh jobs';
+            } else if (session.role === 'ADMIN') {
+                document.getElementById('newOrderTab').hidden = true;
+                document.getElementById('jobsTab').hidden = true;
+                document.getElementById('adminApplicationsTab').hidden = false;
+                showAdminApplications();
             } else {
                 workspace.hidden = true;
                 signInPanel.hidden = false;
                 workflowNav.hidden = true;
                 return;
             }
-            setView(session.role === 'CLEARER');
+            if (session.role !== 'ADMIN') setView(session.role === 'CLEARER');
         } catch (error) {
             accountStatus.textContent = 'Sign-in status unavailable';
             signInPanel.hidden = false;
+        }
+    }
+
+    async function refreshJobs() {
+        if (currentRole === 'CLEARER') await loadVerificationStatus();
+        await loadJobs();
+    }
+
+    async function loadVerificationStatus() {
+        try {
+            const status = await requestJson('/api/clearer/verification');
+            currentVerificationVerified = Boolean(status.verified);
+            document.getElementById('clearerVerificationTab').hidden = currentVerificationVerified;
+            verifiedBadge.hidden = !currentVerificationVerified;
+            const form = document.getElementById('verificationForm');
+            if (currentVerificationVerified) {
+                form.hidden = true;
+                document.getElementById('verificationStatus').textContent = 'Your snow clearer account is verified. You can now claim jobs.';
+                if (!clearerVerificationPanel.hidden) setView(true);
+            } else if (status.application) {
+                form.hidden = true;
+                document.getElementById('verificationStatus').textContent = 'Your application is pending admin review. You cannot claim jobs until it is approved.';
+            } else {
+                form.hidden = false;
+                document.getElementById('verificationStatus').textContent = 'Submit your experience for admin review. You can browse jobs, but cannot claim them until verified.';
+            }
+        } catch (error) {
+            showFeedback(document.getElementById('verificationFeedback'), error.message, true);
+        }
+    }
+
+    async function submitVerification(event) {
+        event.preventDefault();
+        const form = event.currentTarget;
+        if (!form.reportValidity()) return;
+        const button = document.getElementById('submitVerification');
+        button.disabled = true;
+        try {
+            const data = new FormData(form);
+            await requestJson('/api/clearer/verification', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    applicantName: data.get('applicantName'),
+                    contact: data.get('contact'),
+                    experience: data.get('experience')
+                })
+            });
+            form.reset();
+            showFeedback(document.getElementById('verificationFeedback'), 'Application submitted for review.');
+            await loadVerificationStatus();
+        } catch (error) {
+            showFeedback(document.getElementById('verificationFeedback'), error.message, true);
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    function showClearerVerification() {
+        createPanel.hidden = true;
+        jobsPanel.hidden = true;
+        adminApplicationsPanel.hidden = true;
+        clearerVerificationPanel.hidden = false;
+        setWorkspaceMapVisible(false);
+        document.getElementById('newOrderTab').classList.remove('active');
+        document.getElementById('jobsTab').classList.remove('active');
+        document.getElementById('clearerVerificationTab').classList.add('active');
+        document.getElementById('adminApplicationsTab').classList.remove('active');
+        loadVerificationStatus();
+    }
+
+    function showAdminApplications() {
+        createPanel.hidden = true;
+        jobsPanel.hidden = true;
+        clearerVerificationPanel.hidden = true;
+        adminApplicationsPanel.hidden = false;
+        setWorkspaceMapVisible(false);
+        document.getElementById('newOrderTab').classList.remove('active');
+        document.getElementById('jobsTab').classList.remove('active');
+        document.getElementById('clearerVerificationTab').classList.remove('active');
+        document.getElementById('adminApplicationsTab').classList.add('active');
+        loadAdminApplications();
+    }
+
+    async function loadAdminApplications() {
+        const list = document.getElementById('applicationList');
+        try {
+            const applications = await requestJson('/api/admin/verification-applications');
+            list.replaceChildren();
+            if (applications.length === 0) {
+                list.append(makeElement('div', 'empty-state', 'No verification applications yet.'));
+                showFeedback(document.getElementById('applicationsFeedback'), '');
+                return;
+            }
+            for (const application of applications) {
+                const entry = makeElement('article', 'application-card');
+                const header = makeElement('div', 'application-card-header');
+                const person = makeElement('div', 'application-person');
+                person.append(makeElement('h4', '', application.applicantName));
+                person.append(makeElement('span', 'application-username', `@${application.username}`));
+                const status = application.status.toLowerCase();
+                const statusLabel = application.status === 'PENDING' ? 'Awaiting review' : 'Approved';
+                header.append(person, makeElement('span', `application-status application-status-${status}`, statusLabel));
+                entry.append(header);
+
+                const details = makeElement('div', 'application-details');
+                const contact = makeElement('div', 'application-field');
+                contact.append(makeElement('span', 'application-label', 'Contact'));
+                contact.append(makeElement('p', 'application-value', application.contact));
+                const experience = makeElement('div', 'application-field application-experience');
+                experience.append(makeElement('span', 'application-label', 'Experience'));
+                experience.append(makeElement('p', 'application-value', application.experience));
+                details.append(contact, experience);
+                entry.append(details);
+
+                const footer = makeElement('div', 'application-card-footer');
+                footer.append(makeElement('p', 'application-submitted', `Submitted ${formatDate(application.submittedAt)}`));
+                if (application.status === 'PENDING') {
+                    const button = makeElement('button', 'primary-button', 'Approve clearer');
+                    button.type = 'button';
+                    button.addEventListener('click', async () => {
+                        button.disabled = true;
+                        try {
+                            await requestJson(`/api/admin/verification-applications/${encodeURIComponent(application.username)}/approve`, { method: 'POST' });
+                            await loadAdminApplications();
+                        } catch (error) {
+                            showFeedback(document.getElementById('applicationsFeedback'), error.message, true);
+                            button.disabled = false;
+                        }
+                    });
+                    footer.append(button);
+                }
+                entry.append(footer);
+                list.append(entry);
+            }
+            showFeedback(document.getElementById('applicationsFeedback'), '');
+        } catch (error) {
+            list.replaceChildren();
+            showFeedback(document.getElementById('applicationsFeedback'), error.message, true);
         }
     }
 
@@ -1464,7 +1697,7 @@
             photos.append(photoButton);
         }
         if (order.photos.length > 0) jobDetail.append(photos);
-        if (currentRole === 'CLEARER' && order.status === 'OPEN') {
+        if (currentRole === 'CLEARER' && currentVerificationVerified && order.status === 'OPEN') {
             const claimForm = document.createElement('form');
             claimForm.className = 'claim-form';
             claimForm.append(makeElement('h4', '', 'Claim this job'));
@@ -1499,6 +1732,8 @@
                 }
             });
             jobDetail.append(claimForm);
+        } else if (currentRole === 'CLEARER' && order.status === 'OPEN') {
+            jobDetail.append(makeElement('p', 'detail-line', 'Apply to verify your account before claiming jobs.'));
         } else if (order.status === 'CLAIMED') {
             jobDetail.append(makeElement('p', 'detail-line', `Claimed by ${order.clearerName} · ${order.clearerContact}`));
         }
