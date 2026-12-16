@@ -135,4 +135,29 @@ public class OrderRepository {
                         """,
                 clearerName, clearerContact, id.toString());
     }
+
+    public int updateOrder(
+            UUID id,
+            String username,
+            String customerName,
+            String customerContact,
+            String address,
+            String notes,
+            String boundaryJson
+    ) {
+        return jdbcTemplate.update("""
+                        UPDATE snow_order
+                        SET customer_name = ?, customer_contact = ?, address = ?, notes = ?, boundary_json = ?
+                        WHERE id = ? AND created_by = ? AND status = 'OPEN'
+                        """,
+                customerName, customerContact, address, notes, boundaryJson, id.toString(), username);
+    }
+
+    public int deleteOrder(UUID id, String username) {
+        return jdbcTemplate.update("""
+                        DELETE FROM snow_order
+                        WHERE id = ? AND created_by = ? AND status = 'OPEN'
+                        """,
+                id.toString(), username);
+    }
 }

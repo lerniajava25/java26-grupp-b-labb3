@@ -39,8 +39,10 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -84,6 +86,7 @@ class SnowOrderIntegrationTests {
         MvcResult result = mockMvc.perform(validOrder(image("area.png", "image/png", imageBytes)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.status").value("OPEN"))
+                .andExpect(jsonPath("$.canManage").value(true))
                 .andExpect(jsonPath("$.boundary.length()").value(5))
                 .andExpect(jsonPath("$.photos.length()").value(1))
                 .andReturn();
@@ -103,6 +106,84 @@ class SnowOrderIntegrationTests {
                 .andExpect(content().contentType("image/png"))
                 .andExpect(content().bytes(imageBytes));
         assertEquals(1, photoStorage.size());
+    }
+
+    @Test
+    void onlyCreatorCanEditOrDeleteAnOpenOrder() throws Exception {
+        MvcResult created = mockMvc.perform(validOrder(image("area.png", "image/png", createPng())))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String orderId = objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asText();
+        mockMvc.perform(get("/api/orders/{orderId}", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canManage").value(false));
+        byte[] changes = objectMapper.writeValueAsBytes(Map.of(
+                "customerName", "Updated Customer",
+                "customerContact", "updated@example.test",
+                "address", "99 Winter Road",
+                "notes", "Clear the back path",
+                "boundary", objectMapper.readTree(VALID_BOUNDARY.replace("59.32", "59.321"))));
+
+        mockMvc.perform(put("/api/orders/{orderId}", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changes))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/orders/{orderId}", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("someone-else").roles("USER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().isNotFound());
+        assertEquals(1, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
+
+        mockMvc.perform(put("/api/orders/{orderId}", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changes))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.customerName").value("Updated Customer"))
+                .andExpect(jsonPath("$.address").value("99 Winter Road"))
+                .andExpect(jsonPath("$.boundary[0].lat").value(59.321))
+                .andExpect(jsonPath("$.canManage").value(true));
+
+        mockMvc.perform(delete("/api/orders/{orderId}", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().isNoContent());
+        assertEquals(0, jdbcTemplate.queryForObject("SELECT COUNT(*) FROM snow_order", Integer.class));
+        assertEquals(0, photoStorage.size());
+    }
+
+    @Test
+    void claimedOrdersCannotBeEditedOrDeleted() throws Exception {
+        String orderId = createOrderAndGetId();
+        mockMvc.perform(post("/api/orders/{orderId}/claim", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowclearer").roles("CLEARER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(Map.of(
+                                "clearerName", "Alex", "clearerContact", "alex@example.test"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.canManage").value(false));
+
+        byte[] changes = objectMapper.writeValueAsBytes(Map.of(
+                "customerName", "Updated Customer",
+                "customerContact", "updated@example.test",
+                "address", "99 Winter Road",
+                "notes", "Clear the back path",
+                "boundary", objectMapper.readTree(VALID_BOUNDARY)));
+        mockMvc.perform(put("/api/orders/{orderId}", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(changes))
+                .andExpect(status().isConflict());
+        mockMvc.perform(delete("/api/orders/{orderId}", orderId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("snowuser").roles("USER"))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().isConflict());
     }
 
     @Test

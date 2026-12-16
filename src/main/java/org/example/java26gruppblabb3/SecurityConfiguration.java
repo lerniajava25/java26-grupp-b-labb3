@@ -29,6 +29,8 @@ public class SecurityConfiguration {
                         .requestMatchers(HttpMethod.POST, "/api/orders").hasAnyRole("USER", "CLEARER")
                         .requestMatchers(HttpMethod.GET, "/api/orders", "/api/orders/*",
                                 "/api/orders/*/photos/*").hasAnyRole("USER", "CLEARER")
+                        .requestMatchers(HttpMethod.PUT, "/api/orders/*").hasAnyRole("USER", "CLEARER")
+                        .requestMatchers(HttpMethod.DELETE, "/api/orders/*").hasAnyRole("USER", "CLEARER")
                         .requestMatchers(HttpMethod.POST, "/api/orders/*/claim").hasRole("CLEARER")
                         .requestMatchers("/api/**").denyAll()
                         .anyRequest().denyAll())

@@ -238,6 +238,8 @@
         .lightbox button:focus-visible, .photo-button:focus-visible { outline: 3px solid #8ce2c4; outline-offset: 3px; }
         .lightbox-close { position: absolute; top: 1rem; right: 1rem; padding: .5rem .85rem; }
         .claim-form { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e2eae6; }
+        .detail-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+        .danger-button { border-color: #e2c7c2; color: #a33b2f; }
         [hidden] { display: none !important; }
         footer { padding: 0 clamp(1rem, 4vw, 3.5rem) 1.5rem; color: #71817b; font-size: .78rem; }
         @media (max-width: 850px) {
@@ -445,6 +447,10 @@
     let boundary = [];
     let drawingPoints = [];
     let selectedOrderBoundary = [];
+    let selectedBoundaryBeforeOrderEdit = null;
+    let boundaryBeforeOrderEdit = null;
+    let editingOrderId = null;
+    let editingWaterCoverageLimit = 0.03;
     let locationAccuracyMeters = null;
     let selectedOrderId = null;
     let openOrders = [];
@@ -489,6 +495,9 @@
             style: 'https://tiles.openfreemap.org/styles/liberty',
             center: [18.0686, 59.3293],
             zoom: 12,
+            maxBounds: [[-25, 34], [45, 72]],
+            maxTileCacheZoomLevels: 8,
+            maxTileCacheSize: 128,
             attributionControl: true
         });
         mapAvailable = true;
@@ -644,15 +653,10 @@
             return (point.x - nearestX) ** 2 + (point.y - nearestY) ** 2;
         };
         const toScreen = coordinates => coordinates.map(([lng, lat]) => map.project([lng, lat]));
-        const waterFeatures = [
-            ...map.querySourceFeatures('openmaptiles', { sourceLayer: 'water' }),
-            ...map.querySourceFeatures('openmaptiles', { sourceLayer: 'waterway' })
-                .filter(feature => feature.properties?.brunnel !== 'tunnel'),
-            ...map.queryRenderedFeatures(
-                [[minX, minY], [maxX, maxY]],
-                { layers: waterLayerIds }
-            )
-        ];
+        const waterFeatures = map.queryRenderedFeatures(
+            [[minX, minY], [maxX, maxY]],
+            { layers: waterLayerIds }
+        );
         const waterGeometries = waterFeatures.flatMap(feature => {
             const geometry = feature.geometry;
             if (!geometry) return [];
@@ -692,7 +696,7 @@
         }
         if (areaSamples === 0) return { checked: false, intersectsWater: false };
         const waterCoverage = waterSamples / areaSamples;
-        return { checked: true, intersectsWater: waterCoverage > 0.05 };
+        return { checked: true, intersectsWater: waterCoverage > 0.03, waterCoverage };
     }
 
     function renderAllMapOverlays() {
@@ -834,13 +838,32 @@
         editAreaButton.classList.toggle('active', editingMode);
     }
 
-    function updateEditedVertex(index, lat, lng) {
+    function updateEditedVertex(index, lat, lng, validateWater = true, waterCoverageLimit = 0.03) {
         const points = boundary.slice(0, -1);
         if (!points[index]) return;
         points[index] = { lat, lng };
-        boundary = [...points, points[0]];
+        const proposedBoundary = [...points, points[0]];
+        if (validateWater) {
+            const waterCheck = checkBoundaryForWater(proposedBoundary);
+            if (!waterCheck.checked) {
+                mapHint.textContent = 'Map water data is still loading or the corner is outside the map. The corner was not moved.';
+                return false;
+            }
+            if (waterCheck.intersectsWater && waterCheck.waterCoverage >= waterCoverageLimit) {
+                mapHint.textContent = 'This move exceeds the 3% water limit or does not reduce the existing water. The corner was not moved.';
+                return false;
+            }
+            if (editingOrderId) {
+                editingWaterCoverageLimit = waterCheck.intersectsWater ? waterCheck.waterCoverage : 0.03;
+            }
+        }
+        boundary = proposedBoundary;
+        mapHint.textContent = validateWater && editingOrderId && editingWaterCoverageLimit > 0.03
+            ? 'Water is decreasing but still above 3%. Keep adjusting corners.'
+            : 'Drag the corner handles to adjust the boundary';
         updateBoundaryHint();
         renderAllMapOverlays();
+        return true;
     }
 
     function renderVertexHandles() {
@@ -853,12 +876,25 @@
             const marker = new maplibregl.Marker({ element, draggable: true })
                 .setLngLat([point.lng, point.lat])
                 .addTo(map);
-            const syncBoundary = () => {
+            let dragStartBoundary;
+            marker.on('dragstart', () => {
+                dragStartBoundary = boundary.map(vertex => ({ ...vertex }));
+            });
+            marker.on('drag', () => {
                 const position = marker.getLngLat();
-                updateEditedVertex(index, position.lat, position.lng);
-            };
-            marker.on('drag', syncBoundary);
-            marker.on('dragend', syncBoundary);
+                updateEditedVertex(index, position.lat, position.lng, false);
+            });
+            marker.on('dragend', () => {
+                const position = marker.getLngLat();
+                const waterCoverageLimit = editingOrderId ? editingWaterCoverageLimit : 0.03;
+                if (!updateEditedVertex(index, position.lat, position.lng, true, waterCoverageLimit)) {
+                    boundary = dragStartBoundary || boundary;
+                    marker.setLngLat([boundary[index].lng, boundary[index].lat]);
+                    updateBoundaryHint();
+                    renderAllMapOverlays();
+                }
+                dragStartBoundary = null;
+            });
             vertexMarkers.push(marker);
         });
     }
@@ -915,7 +951,7 @@
             return;
         }
         if (waterCheck.intersectsWater) {
-            mapHint.textContent = 'More than 5% of this area is water. Draw the clearing area on land.';
+            mapHint.textContent = 'More than 3% of this area is water. Draw the clearing area on land.';
             return;
         }
         boundary = proposedBoundary;
@@ -1100,6 +1136,7 @@
     }
 
     function setView(showJobs) {
+        if (editingOrderId) finishOrderBoundaryEdit(null);
         createPanel.hidden = showJobs;
         jobsPanel.hidden = !showJobs;
         clearerVerificationPanel.hidden = true;
@@ -1481,7 +1518,7 @@
             return;
         }
         if (waterCheck.intersectsWater) {
-            showFeedback(createFeedback, 'More than 5% of the clearing area is water. Edit the corners to include less water.', true);
+            showFeedback(createFeedback, 'More than 3% of the clearing area is water. Edit the corners to include less water.', true);
             return;
         }
         const files = selectedPhotos.map(photo => photo.file);
@@ -1569,6 +1606,7 @@
                     const button = document.createElement('button');
                     button.type = 'button';
                     button.className = `job-card${order.id === selectedOrderId ? ' selected' : ''}`;
+                    button.dataset.orderId = order.id;
                     button.setAttribute('aria-label', `View ${viewingOwnRequests ? 'request' : 'job'} at ${order.address}`);
                     button.append(makeElement('strong', '', order.address));
                     const status = viewingOwnRequests ? `${order.status.toLowerCase()} · ` : '';
@@ -1595,6 +1633,7 @@
     }
 
     async function selectOrder(orderId) {
+        if (editingOrderId) finishOrderBoundaryEdit(null);
         selectedOrderId = orderId;
         document.querySelectorAll('.job-entry').forEach(entry => entry.classList.remove('selected'));
         const selectedButton = Array.from(document.querySelectorAll('.job-card'))
@@ -1698,6 +1737,34 @@
         }
         if (order.photos.length > 0) jobDetail.append(photos);
         if (currentRole === 'CLEARER' && currentVerificationVerified && order.status === 'OPEN') {
+        if (order.canManage) {
+            const actions = makeElement('div', 'detail-actions');
+            const editButton = makeElement('button', 'secondary-button', 'Edit request');
+            editButton.type = 'button';
+            editButton.addEventListener('click', () => {
+                beginOrderBoundaryEdit(order);
+                renderOrderEditForm(order);
+            });
+            const deleteButton = makeElement('button', 'secondary-button danger-button', 'Delete request');
+            deleteButton.type = 'button';
+            deleteButton.addEventListener('click', async () => {
+                if (!window.confirm('Delete this request? This cannot be undone.')) return;
+                deleteButton.disabled = true;
+                try {
+                    await requestJson(`/api/orders/${order.id}`, { method: 'DELETE' });
+                    selectedOrderId = null;
+                    clearSelectedOrder();
+                    await loadJobs();
+                    showFeedback(jobsFeedback, 'Request deleted.');
+                } catch (error) {
+                    showFeedback(jobsFeedback, error.message, true);
+                    deleteButton.disabled = false;
+                }
+            });
+            actions.append(editButton, deleteButton);
+            jobDetail.append(actions);
+        }
+        if (currentRole === 'CLEARER' && order.status === 'OPEN') {
             const claimForm = document.createElement('form');
             claimForm.className = 'claim-form';
             claimForm.append(makeElement('h4', '', 'Claim this job'));
@@ -1741,6 +1808,119 @@
         selectedOrderBoundary = order.boundary;
         renderAllMapOverlays();
         fitBoundary(order.boundary);
+    }
+
+    function beginOrderBoundaryEdit(order) {
+        boundaryBeforeOrderEdit = boundary;
+        selectedBoundaryBeforeOrderEdit = selectedOrderBoundary;
+        editingOrderId = order.id;
+        boundary = order.boundary.map(point => ({ ...point }));
+        selectedOrderBoundary = [];
+        editingMode = true;
+        const waterCheck = checkBoundaryForWater(boundary);
+        editingWaterCoverageLimit = waterCheck.checked ? Math.max(0.03, waterCheck.waterCoverage) : 0.03;
+        setDrawingMode(false);
+        renderVertexHandles();
+        renderAllMapOverlays();
+        updateBoundaryHint();
+        mapHint.textContent = waterCheck.checked && waterCheck.intersectsWater
+            ? 'This saved area is above 3% water. Move corners to reduce it before saving.'
+            : 'Drag the corner handles on the map, then save your changes';
+        fitBoundary(boundary);
+    }
+
+    function finishOrderBoundaryEdit(savedBoundary) {
+        if (!editingOrderId) return;
+        editingMode = false;
+        setDrawingMode(false);
+        clearVertexMarkers();
+        boundary = boundaryBeforeOrderEdit || [];
+        selectedOrderBoundary = savedBoundary || selectedBoundaryBeforeOrderEdit || [];
+        boundaryBeforeOrderEdit = null;
+        selectedBoundaryBeforeOrderEdit = null;
+        editingOrderId = null;
+        editingWaterCoverageLimit = 0.03;
+        updateBoundaryHint();
+        renderAllMapOverlays();
+        mapHint.textContent = jobsPanel.hidden
+            ? boundary.length >= 4 ? 'Use Edit corners to adjust the boundary' : 'Select Draw area to mark a closed area'
+            : 'A highlighted boundary shows the requested clearing area';
+    }
+
+    function renderOrderEditForm(order) {
+        jobDetail.replaceChildren(makeElement('h4', '', 'Edit request'));
+        const form = document.createElement('form');
+        form.className = 'claim-form';
+        const customerNameField = makeInputField('editCustomerName', 'Your name', 'text', 100);
+        const customerName = customerNameField.querySelector('input');
+        customerName.value = order.customerName;
+        const customerContactField = makeInputField('editCustomerContact', 'Phone or email', 'text', 200);
+        const customerContact = customerContactField.querySelector('input');
+        customerContact.value = order.customerContact;
+        const addressField = makeInputField('editAddress', 'Address', 'text', 200);
+        const address = addressField.querySelector('input');
+        address.value = order.address;
+        const notesField = makeElement('div', 'field');
+        const notesLabel = makeElement('label', '', 'Instructions');
+        notesLabel.htmlFor = 'editNotes';
+        const notes = document.createElement('textarea');
+        notes.id = 'editNotes';
+        notes.name = 'notes';
+        notes.maxLength = 2000;
+        notes.value = order.notes || '';
+        notesField.append(notesLabel, notes);
+        const editHint = makeElement('p', 'hint', 'Drag the area corners on the map to adjust them. Photos will stay unchanged.');
+        form.append(customerNameField, customerContactField, addressField, notesField);
+        form.append(editHint);
+        const saveButton = makeElement('button', 'primary-button', 'Save changes');
+        saveButton.type = 'submit';
+        const cancelButton = makeElement('button', 'secondary-button', 'Cancel');
+        cancelButton.type = 'button';
+        cancelButton.addEventListener('click', () => {
+            finishOrderBoundaryEdit(order.boundary);
+            renderOrderDetails(order);
+        });
+        form.append(saveButton, cancelButton);
+        const validateName = setupNameValidation(customerName, 'Customer name');
+        const validateContact = setupContactValidation(customerContact);
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            validateName();
+            validateContact();
+            if (!form.reportValidity()) return;
+            const waterCheck = checkBoundaryForWater(boundary);
+            if (!waterCheck.checked) {
+                showFeedback(jobsFeedback, 'Map water data is still loading. Wait a moment, then save again.', true);
+                return;
+            }
+            if (waterCheck.intersectsWater) {
+                showFeedback(jobsFeedback, 'More than 3% of the area is water. Adjust the corners to include less water.', true);
+                return;
+            }
+            saveButton.disabled = true;
+            try {
+                const data = new FormData(form);
+                const updated = await requestJson(`/api/orders/${order.id}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        customerName: data.get('editCustomerName'),
+                        customerContact: data.get('editCustomerContact'),
+                        address: data.get('editAddress'),
+                        notes: data.get('notes'),
+                        boundary
+                    })
+                });
+                finishOrderBoundaryEdit(updated.boundary);
+                await loadJobs();
+                showFeedback(jobsFeedback, 'Request updated.');
+                if (selectedOrderId === updated.id) renderOrderDetails(updated);
+            } catch (error) {
+                showFeedback(jobsFeedback, error.message, true);
+                saveButton.disabled = false;
+            }
+        });
+        jobDetail.append(form);
     }
 
     function makeInputField(name, labelText, type, maxLength) {
