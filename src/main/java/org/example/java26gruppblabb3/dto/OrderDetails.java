@@ -15,6 +15,7 @@ public record OrderDetails(
         String clearerName,
         String clearerContact,
         LocalDateTime createdAt,
-        List<PhotoDetails> photos
+        List<PhotoDetails> photos,
+        boolean canManage
 ) {
 }

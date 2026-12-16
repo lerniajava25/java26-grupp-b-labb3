@@ -3,6 +3,7 @@ package org.example.java26gruppblabb3.service;
 import org.example.java26gruppblabb3.dto.GeoPoint;
 import org.example.java26gruppblabb3.dto.OrderDetails;
 import org.example.java26gruppblabb3.dto.OrderSummary;
+import org.example.java26gruppblabb3.dto.OrderUpdateRequest;
 import org.example.java26gruppblabb3.dto.PhotoDetails;
 import org.example.java26gruppblabb3.dto.PhotoUpload;
 import org.example.java26gruppblabb3.exception.OrderConflictException;
@@ -68,7 +69,7 @@ public class OrderService {
     }
 
     public OrderDetails getOrder(UUID id, String username, boolean clearer) {
-        return toDetails(findAccessibleOrder(id, username, clearer));
+        return toDetails(findAccessibleOrder(id, username, clearer), username);
     }
 
     public OrderDetails createOrder(
@@ -144,7 +145,7 @@ public class OrderService {
     }
 
     @Transactional
-    public OrderDetails claimOrder(UUID orderId, String clearerName, String clearerContact) {
+    public OrderDetails claimOrder(UUID orderId, String username, String clearerName, String clearerContact) {
         String normalizedName = requiredName(clearerName, "Clearer name");
         String normalizedContact = requiredContact(clearerContact);
         if (repository.claim(orderId, normalizedName, normalizedContact) == 0) {
@@ -153,7 +154,52 @@ public class OrderService {
             }
             throw new OrderConflictException("This order has already been claimed.");
         }
-        return toDetails(findOrder(orderId));
+        return toDetails(findOrder(orderId), username);
+    }
+
+    public OrderDetails updateOrder(UUID orderId, String username, OrderUpdateRequest request) {
+        requireManageableOrder(orderId, username);
+        String customerName = requiredName(request.customerName(), "Customer name");
+        String customerContact = requiredContact(request.customerContact());
+        String address = requiredText(request.address(), "Address", 200);
+        String notes = optionalText(request.notes(), "Notes", 2_000);
+        PolygonValidator.validate(request.boundary());
+        String boundaryJson;
+        try {
+            boundaryJson = objectMapper.writeValueAsString(request.boundary());
+        } catch (JacksonException _) {
+            throw new IllegalArgumentException("The selected area could not be saved.");
+        }
+        if (repository.updateOrder(orderId, username, customerName, customerContact, address, notes, boundaryJson) == 0) {
+            requireManageableOrder(orderId, username);
+            throw new OrderConflictException("The job could not be updated. Refresh and try again.");
+        }
+        return toDetails(findOrder(orderId), username);
+    }
+
+    public void deleteOrder(UUID orderId, String username) {
+        requireManageableOrder(orderId, username);
+        List<OrderPhotoRow> photos = repository.findPhotos(orderId);
+        if (repository.deleteOrder(orderId, username) == 0) {
+            requireManageableOrder(orderId, username);
+            throw new OrderConflictException("The job could not be deleted. Refresh and try again.");
+        }
+        RuntimeException deletionFailure = null;
+        for (OrderPhotoRow photo : photos) {
+            try {
+                photoStorage.delete(photo.objectKey());
+            } catch (RuntimeException exception) {
+                if (deletionFailure == null) {
+                    deletionFailure = exception;
+                } else {
+                    deletionFailure.addSuppressed(exception);
+                }
+            }
+        }
+        if (deletionFailure != null) {
+            throw new PhotoStorageException("The job was deleted, but one or more photos could not be removed from storage.",
+                    deletionFailure);
+        }
     }
 
     public byte[] getPhoto(UUID orderId, UUID photoId, String username, boolean clearer) {
@@ -186,7 +232,18 @@ public class OrderService {
         return order;
     }
 
-    private OrderDetails toDetails(OrderRow row) {
+    private OrderRow requireManageableOrder(UUID id, String username) {
+        OrderRow order = findOrder(id);
+        if (!username.equals(order.createdBy())) {
+            throw new OrderNotFoundException("Order not found.");
+        }
+        if (!"OPEN".equals(order.status())) {
+            throw new OrderConflictException("Only open, unclaimed jobs can be edited or deleted.");
+        }
+        return order;
+    }
+
+    private OrderDetails toDetails(OrderRow row, String username) {
         List<GeoPoint> boundary;
         try {
             boundary = objectMapper.readValue(row.boundaryJson(), BOUNDARY_TYPE);
@@ -198,7 +255,8 @@ public class OrderService {
                         "/api/orders/" + row.id() + "/photos/" + photo.id()))
                 .toList();
         return new OrderDetails(row.id(), row.customerName(), row.customerContact(), row.address(), row.notes(),
-                boundary, row.status(), row.clearerName(), row.clearerContact(), row.createdAt(), photos);
+                boundary, row.status(), row.clearerName(), row.clearerContact(), row.createdAt(), photos,
+                username.equals(row.createdBy()) && "OPEN".equals(row.status()));
     }
 
     private List<ValidatedPhoto> validatePhotos(List<PhotoUpload> photos) {

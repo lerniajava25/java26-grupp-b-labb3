@@ -4,6 +4,7 @@ import org.example.java26gruppblabb3.dto.ClaimRequest;
 import org.example.java26gruppblabb3.dto.GeoPoint;
 import org.example.java26gruppblabb3.dto.OrderDetails;
 import org.example.java26gruppblabb3.dto.OrderSummary;
+import org.example.java26gruppblabb3.dto.OrderUpdateRequest;
 import org.example.java26gruppblabb3.dto.PhotoUpload;
 import org.example.java26gruppblabb3.service.OrderService;
 
@@ -17,8 +18,10 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -96,8 +99,27 @@ public class OrderController {
     }
 
     @PostMapping("/{orderId}/claim")
-    public OrderDetails claimOrder(@PathVariable UUID orderId, @RequestBody ClaimRequest request) {
-        return orderService.claimOrder(orderId, request.clearerName(), request.clearerContact());
+    public OrderDetails claimOrder(
+            @PathVariable UUID orderId,
+            @RequestBody ClaimRequest request,
+            Authentication authentication
+    ) {
+        return orderService.claimOrder(orderId, authentication.getName(), request.clearerName(), request.clearerContact());
+    }
+
+    @PutMapping("/{orderId}")
+    public OrderDetails updateOrder(
+            @PathVariable UUID orderId,
+            @RequestBody OrderUpdateRequest request,
+            Authentication authentication
+    ) {
+        return orderService.updateOrder(orderId, authentication.getName(), request);
+    }
+
+    @DeleteMapping("/{orderId}")
+    public ResponseEntity<Void> deleteOrder(@PathVariable UUID orderId, Authentication authentication) {
+        orderService.deleteOrder(orderId, authentication.getName());
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{orderId}/photos/{photoId}")
