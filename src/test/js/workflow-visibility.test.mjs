@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { runInNewContext } from 'node:vm';
+import { Script, runInNewContext } from 'node:vm';
 
 const html = readFileSync(new URL('../../main/resources/static/index.html', import.meta.url), 'utf8');
 
@@ -136,6 +136,8 @@ test('verification and admin review views hide the map, while map views restore 
         jobsPanel: elements.get('jobsPanel'),
         clearerVerificationPanel: elements.get('clearerVerificationPanel'),
         adminApplicationsPanel: elements.get('adminApplicationsPanel'),
+        editingOrderId: null,
+        finishOrderBoundaryEdit() {},
         document: { getElementById: id => elements.get(id) },
         loadVerificationStatus() {},
         loadAdminApplications() {},
@@ -159,6 +161,98 @@ test('verification and admin review views hide the map, while map views restore 
     runInNewContext(`${mapVisibility}\nsetWorkspaceMapVisible(true)`, context);
     assert.equal(context.mapCard.hidden, false);
     assert.equal(context.workspace.classes.has('map-hidden'), false);
+});
+
+test('inline workflow script parses after the merged changes', () => {
+    const inlineScript = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)]
+        .map(match => match[1])
+        .find(script => script.includes('function renderOrderDetails('));
+    assert.ok(inlineScript, 'inline workflow script should exist');
+    assert.doesNotThrow(() => new Script(inlineScript));
+});
+
+test('request owners retain edit and delete actions independently of clearer verification', () => {
+    const context = orderDetailsContext({ role: 'USER', canManage: true });
+    runInNewContext(`${functionSource('function renderOrderDetails(', 'function beginOrderBoundaryEdit(')}\nrenderOrderDetails(order)`, context);
+
+    const actionLabels = context.jobDetail.children.flatMap(child => child.children.map(item => item.textContent));
+    assert.ok(actionLabels.includes('Edit request'));
+    assert.ok(actionLabels.includes('Delete request'));
+    assert.equal(context.jobDetail.children.some(child => child.className === 'claim-form'), false);
+});
+
+test('verified clearers can claim while unverified clearers see the verification prompt', () => {
+    const verified = orderDetailsContext({ role: 'CLEARER', verified: true });
+    runInNewContext(`${functionSource('function renderOrderDetails(', 'function beginOrderBoundaryEdit(')}\nrenderOrderDetails(order)`, verified);
+    assert.equal(verified.jobDetail.children.some(child => child.className === 'claim-form'), true);
+
+    const unverified = orderDetailsContext({ role: 'CLEARER', verified: false });
+    runInNewContext(`${functionSource('function renderOrderDetails(', 'function beginOrderBoundaryEdit(')}\nrenderOrderDetails(order)`, unverified);
+    assert.equal(unverified.jobDetail.children.some(child => child.className === 'claim-form'), false);
+    assert.match(textContent(unverified.jobDetail), /Apply to verify your account before claiming jobs/);
+});
+
+function orderDetailsContext({ role, verified = false, canManage = false }) {
+    const jobDetail = new TestElement();
+    const order = {
+        id: 'order-1',
+        customerName: 'Customer',
+        customerContact: 'customer@example.test',
+        address: '1 Snow Lane',
+        notes: '',
+        photos: [],
+        status: 'OPEN',
+        canManage,
+        boundary: []
+    };
+    return {
+        Array,
+        currentRole: role,
+        currentVerificationVerified: verified,
+        document: {
+            querySelectorAll: () => [],
+            createElement: tag => Object.assign(new TestElement(), { tag })
+        },
+        jobDetail,
+        jobList: new TestElement(),
+        jobsFeedback: new TestElement(),
+        order,
+        makeElement: (tag, className, textContent) => Object.assign(new TestElement(), { tag, className, textContent }),
+        makeInputField: () => new TestElement(),
+        setupNameValidation: () => () => {},
+        setupContactValidation: () => () => {},
+        renderAllMapOverlays() {},
+        fitBoundary() {},
+        selectedOrderBoundary: [],
+        clearSelectedOrder() {},
+        loadJobs: async () => {},
+        showFeedback() {},
+        requestJson: async () => ({})
+    };
+}
+
+test('opening verification cancels an active request boundary edit', () => {
+    const elements = new Map(['createPanel', 'jobsPanel', 'adminApplicationsPanel', 'clearerVerificationPanel',
+        'newOrderTab', 'jobsTab', 'clearerVerificationTab', 'adminApplicationsTab']
+        .map(id => [id, new TestElement()]));
+    let cancelled = false;
+    const context = {
+        createPanel: elements.get('createPanel'),
+        jobsPanel: elements.get('jobsPanel'),
+        adminApplicationsPanel: elements.get('adminApplicationsPanel'),
+        clearerVerificationPanel: elements.get('clearerVerificationPanel'),
+        editingOrderId: 'owned-order',
+        finishOrderBoundaryEdit: savedBoundary => {
+            assert.equal(savedBoundary, null);
+            cancelled = true;
+        },
+        setWorkspaceMapVisible() {},
+        document: { getElementById: id => elements.get(id) },
+        loadVerificationStatus() {}
+    };
+
+    runInNewContext(`${functionSource('function showClearerVerification()', 'function showAdminApplications()')}\nshowClearerVerification()`, context);
+    assert.equal(cancelled, true);
 });
 
 test('verified clearer status replaces the tab with a header badge and leaves verification view', async () => {

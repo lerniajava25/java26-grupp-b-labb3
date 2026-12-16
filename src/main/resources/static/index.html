@@ -1288,6 +1288,7 @@
     }
 
     function showClearerVerification() {
+        if (editingOrderId) finishOrderBoundaryEdit(null);
         createPanel.hidden = true;
         jobsPanel.hidden = true;
         adminApplicationsPanel.hidden = true;
@@ -1736,7 +1737,6 @@
             photos.append(photoButton);
         }
         if (order.photos.length > 0) jobDetail.append(photos);
-        if (currentRole === 'CLEARER' && currentVerificationVerified && order.status === 'OPEN') {
         if (order.canManage) {
             const actions = makeElement('div', 'detail-actions');
             const editButton = makeElement('button', 'secondary-button', 'Edit request');
@@ -1764,7 +1764,7 @@
             actions.append(editButton, deleteButton);
             jobDetail.append(actions);
         }
-        if (currentRole === 'CLEARER' && order.status === 'OPEN') {
+        if (currentRole === 'CLEARER' && currentVerificationVerified && order.status === 'OPEN') {
             const claimForm = document.createElement('form');
             claimForm.className = 'claim-form';
             claimForm.append(makeElement('h4', '', 'Claim this job'));
