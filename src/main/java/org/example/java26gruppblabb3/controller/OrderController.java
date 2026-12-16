@@ -7,6 +7,7 @@ import org.example.java26gruppblabb3.dto.OrderSummary;
 import org.example.java26gruppblabb3.dto.OrderUpdateRequest;
 import org.example.java26gruppblabb3.dto.PhotoUpload;
 import org.example.java26gruppblabb3.service.OrderService;
+import org.example.java26gruppblabb3.service.VerificationService;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
@@ -41,12 +42,15 @@ public class OrderController {
     };
 
     private final OrderService orderService;
+    private final VerificationService verificationService;
     private final ObjectMapper objectMapper;
     private final boolean imageAnalysisEnabled;
 
-    public OrderController(OrderService orderService, ObjectMapper objectMapper,
+    public OrderController(OrderService orderService, VerificationService verificationService,
+                           ObjectMapper objectMapper,
                            @Value("${snowclear.image-analysis.enabled:false}") boolean imageAnalysisEnabled) {
         this.orderService = orderService;
+        this.verificationService = verificationService;
         this.objectMapper = objectMapper;
         this.imageAnalysisEnabled = imageAnalysisEnabled;
     }
